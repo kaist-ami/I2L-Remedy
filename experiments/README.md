@@ -20,7 +20,7 @@ python -m pip check
 python -c 'import torch, MinkowskiEngine as ME; assert ME.is_cuda_available()'
 ```
 
-Keep the environment's pip version for these legacy [build options](https://github.com/NVIDIA/MinkowskiEngine). The archived CPU check used Python 3.8.16, PyTorch 1.8.1+cu111, torchvision 0.9.1+cu111, MinkowskiEngine 0.5.4 and Lightning 1.5.0. The recipe preserves these versions but is not an exact machine image.
+Keep the pinned pip version for these legacy [build options](https://github.com/NVIDIA/MinkowskiEngine). The recipe uses the same core versions as the CPU checks (Python 3.8.16, PyTorch 1.8.1+cu111, torchvision 0.9.1+cu111, MinkowskiEngine 0.5.4 and Lightning 1.5.0). It is not a complete system image.
 
 ## Inputs and checks
 
@@ -61,9 +61,9 @@ Override hardware with `CUDA_VISIBLE_DEVICES`, `--gpus`, `--workers` and `--batc
 
 ## What this version implements
 
-- The recovered fixed-gap variant uses a keyframe and a sweep five LiDAR frames away. It uses a one-sided 11-sweep window for motion estimation, not the centered-window illustration in the supplement. Cached transforms apply in global coordinates only for image projection. Raw point clouds are independently augmented and voxelized in Cartesian coordinates at 5 cm.
+- Each keyframe is paired with a sweep five LiDAR frames away. Motion estimation uses a one-sided 11-sweep window, not the centered window illustrated in the supplement. Cached transforms apply in global coordinates only for image projection. Raw point clouds are independently augmented and voxelized in Cartesian coordinates at 5 cm.
 - `transforms_ours.py` keeps labels, pixels and point IDs together through cuboid removal, cropping and mirroring. `pooling.py` excludes ego matches, averages point and image features **after** the backbones have normalized them, and retains the original nonempty-region test. Queries are 3D, keys are 2D (supplementary Algorithm 1); there is no second normalization after averaging.
-- The release restores rotation and axis flips selected by the training config but disabled in the visualization snapshot. It removes per-step visualization exports, hard-coded paths and experiment tracking, checks cache alignment, and bounds the crop retry loop. It omits unused research branches. These sources are not a bit-exact snapshot of every reported run. No full CUDA training or benchmark reproduction was performed for this release. KITTI detection, alternate teachers, ablations and pretrained weights are not included.
+- Training restores rotation and axis flips from the original config. The loader checks cache alignment and limits crop retries. This recipe does not reproduce every historical configuration. Full CUDA training and benchmark scores remain unverified. KITTI detection, alternate teachers, ablations and pretrained weights are not included.
 
 ## Attribution
 

@@ -19,8 +19,7 @@ def window(i, size):
     """Return chronological sweep indices and whether the keyframe is last."""
     if size < 11:
         raise ValueError("a scene must contain at least 11 LiDAR sweeps")
-    # The archived i < 9 branch could wrap to -1 at i == 9. Never use
-    # a scene's last sweep to build its first windows.
+    # Use future sweeps when fewer than ten precede the keyframe.
     backward = i >= 10
     start = i - 10 if backward else i
     if start + 11 > size:
@@ -34,16 +33,14 @@ def world_cloud(nusc, lidar_sweep):
     pcl_path = os.path.join(nusc.dataroot, lidar_sweep["filename"])
     pc = LidarPointCloud.from_file(pcl_path)
 
-    # distance of lidar points from vehicle
     distance = np.sqrt(pc.points[0]**2 + pc.points[1]**2 + pc.points[2]**2)
-    # sensor-to-ego
+
     cs_record = nusc.get(
         "calibrated_sensor", lidar_sweep["calibrated_sensor_token"]
     )
     pc.rotate(Quaternion(cs_record["rotation"]).rotation_matrix)
     pc.translate(np.array(cs_record["translation"]))
 
-    # ego-to-global
     ep_record = nusc.get("ego_pose", lidar_sweep["ego_pose_token"])
     pc.rotate(Quaternion(ep_record["rotation"]).rotation_matrix)
     pc.translate(np.array(ep_record["translation"]))
@@ -73,8 +70,7 @@ def cluster_labels(cloud, distance):
     raw = clusterer.fit_predict(cloud[ids, :3].astype(np.float64))
     values, counts = np.unique(raw[raw >= 0], return_counts=True)
     keep = values[counts.argsort()[::-1][:300]]
-    # If a raw ID would enter the motion range, compact retained IDs first.
-    # This prevents a static point from sharing a moving group's transform.
+    # Reserve labels >= 1000 for moving clusters.
     mask = np.isin(raw, keep)
     kept = raw[mask]
     if len(kept) and kept.max() >= 997:

@@ -63,7 +63,7 @@ def pool_pairs(batch, output_points, output_images, config):
         )
 
     k = one_hot_P @ output_points[pairing_points]
-    k = k / (torch.sparse.sum(one_hot_P, 1).to_dense()[:, None] + 1e-6)  # feature averaging
+    k = k / (torch.sparse.sum(one_hot_P, 1).to_dense()[:, None] + 1e-6)
     q = one_hot_I @ output_images.permute(0, 2, 3, 1).flatten(0, 2)
     q = q / (torch.sparse.sum(one_hot_I, 1).to_dense()[:, None] + 1e-6)
 

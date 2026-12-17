@@ -9,12 +9,7 @@ from torchvision.transforms.functional import hflip, resize, resized_crop
 
 
 class ComposeAsymmetrical:
-    """
-    Compose multiple transformations on a point cloud, and image and the
-    intricate pairings between both (only available for the heavy dataset).
-    Note: Those transformations have the ability to increase the number of
-    images, and drastically modify the pairings
-    """
+    """Transform point clouds and images while keeping their matches aligned."""
 
     def __init__(self, transforms):
         self.transforms = transforms
@@ -34,9 +29,7 @@ class ComposeAsymmetrical:
 
 
 class ResizedCrop:
-    """
-    Resize and crop an image, and adapt the pairings accordingly.
-    """
+    """Remap point–pixel matches after cropping and resizing."""
 
     def __init__(
         self,
@@ -139,9 +132,7 @@ class ResizedCrop:
 
 
 class FlipHorizontal:
-    """
-    Flip horizontaly the image with probability p and adapt the matching accordingly.
-    """
+    """Flip each image, its superpixels and its matched pixels with probability p."""
 
     def __init__(self, p=0.5):
         self.p = p
@@ -162,9 +153,7 @@ class FlipHorizontal:
 
 
 class DropCuboids:
-    """
-    Drop random cuboids in a cloud
-    """
+    """Remove a random cuboid if each image retains at least 1,024 matches."""
 
     def __call__(
         self, pc, features, images, pairing_points, pairing_images, pairing_labels, labels, superpixels
@@ -213,9 +202,6 @@ class DropCuboids:
 
 
 def make_transforms_asymmetrical(config):
-    """
-    Read the config file and return the desired mixed transformation.
-    """
     transforms = []
     if config["transforms_mixed"] is not None:
         for t in config["transforms_mixed"]:
@@ -238,10 +224,7 @@ def make_transforms_asymmetrical(config):
 
 
 def make_transforms_asymmetrical_val(config):
-    """
-    Read the config file and return the desired mixed transformation
-    for the validation only.
-    """
+    """Resize for validation without random augmentation."""
     transforms = []
     if config["transforms_mixed"] is not None:
         for t in config["transforms_mixed"]:

@@ -13,7 +13,7 @@ Use two Linux x86-64 Conda environments. Run each guide from the repository root
 1. [Prepare nuScenes](preprocessing/README.md) with [i2l-prepare](preprocessing/environment.yml). Build PPM motion caches and SLIC maps from keyframes and intermediate LiDAR sweeps.
 2. [Train and evaluate](experiments/README.md) with [i2l-train](experiments/environment.yml). Run paired-sweep pretraining with MinkUNet and MoCo v2, then linear probing or 1% fine-tuning on nuScenes lidarseg.
 
-The training recipe follows our archived SLidR environment. We checked dependency resolution for both environments and CPU forward/backward with the archived backbones. We have not verified fresh native builds or reproduced the reported scores with this release. Data and weights are not bundled.
+We checked dependency resolution for both environments and tested the SLidR backbones on CPU (forward and backward passes). Fresh native builds and the reported scores remain unverified. Data and weights are not included.
 
 ## Minimal example
 
@@ -29,8 +29,6 @@ Run the [CPU example](example.py) with synthetic data in a separate Python envir
 python -m pip install "torch>=2.0"
 python example.py
 ```
-
-This example illustrates the objective only. The experiment code uses the actual paired data loader, SLidR backbones and training pipeline.
 
 ## Citation
 

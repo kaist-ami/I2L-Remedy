@@ -153,7 +153,6 @@ def minkunet_collate_pair_fn(list_data):
         if name == "superpixels":
             batch["region_count"] = int(batch[name].max()) + 1
 
-    # Only write into the newly allocated batch, never into dataset tensors or arrays.
     voxel_offset = pair_offset = 0
     for frame_id, is_key, n_voxels, n_pairs in spans:
         frame_ids = batch["sinput_C"][voxel_offset : voxel_offset + n_voxels, 0]
@@ -171,9 +170,7 @@ def minkunet_collate_pair_fn(list_data):
 
 
 class NuScenesMatchDataset(Dataset):
-    """
-    Dataset matching a 3D points cloud and an image using projection.
-    """
+    """Match LiDAR points to camera pixels by projection."""
 
     def __init__(
         self,
@@ -308,8 +305,7 @@ class NuScenesMatchDataset(Dataset):
 
     def map_pointcloud_to_image(self, key_data, min_dist: float = 1.0):
         """
-        Given a lidar token and camera sample_data token, load pointcloud and map it to
-        the image plane. Code adapted from nuscenes-devkit
+        Project LiDAR points onto the image plane. Adapted from nuscenes-devkit:
         https://github.com/nutonomy/nuscenes-devkit.
         :param min_dist: Distance from the camera below which points are discarded.
         """

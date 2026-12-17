@@ -4,7 +4,7 @@ Use [nuScenes v1.0-trainval](https://www.nuscenes.org/nuscenes) with the metadat
 
 ## Run from the repository root
 
-Use Linux x86-64 with a C/C++ compiler and the OpenGL runtime needed by Open3D and OpenCV. The [Conda recipe](environment.yml) uses the public [Patchwork++ binding](https://pypi.org/project/pypatchworkpp/1.4.1/) in place of the archived local build. Its NumPy requirement differs from the training stack, so preprocessing has [separate dependencies](requirements.txt). Build HDBSCAN after NumPy and Cython are installed.
+Use Linux x86-64 with a C/C++ compiler and the OpenGL runtime needed by Open3D and OpenCV. The [Conda recipe](environment.yml) uses the [Patchwork++ binding](https://pypi.org/project/pypatchworkpp/1.4.1/), which requires a different version of NumPy than training. Install the [preprocessing dependencies](requirements.txt) separately, then build HDBSCAN.
 
 ```bash
 conda env create -f preprocessing/environment.yml
