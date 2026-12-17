@@ -4,27 +4,32 @@ This directory adapts the ACCV research code for the **MinkUNet + MoCo v2** expe
 
 ## Environment
 
-Run the commands from the repository root. Use a separate Linux environment for the legacy training stack. We verified CPU model construction and backpropagation in the archived environment (Python 3.8, PyTorch 1.8.1+cu111, torchvision 0.9.1, MinkowskiEngine 0.5.4 and Lightning 1.5.0). This is a setup recipe, not a complete lockfile. The CUDA 11 stack does not target Blackwell. Install [preprocessing dependencies](../preprocessing/README.md) separately.
+From the repository root on Linux x86-64, use a CUDA 11.1-compatible GPU, the matching CUDA toolkit (`nvcc` on PATH), its runtime libraries, and a compatible C++ compiler. The original CUDA 11.1 binaries do not target Blackwell. This [Conda recipe](environment.yml) loads [the pinned training dependencies](requirements.txt); build MinkowskiEngine **after** PyTorch is installed, with the GPU visible.
 
 ```bash
 git clone https://github.com/valeoai/SLidR.git ../SLidR
 git -C ../SLidR switch --detach 7e47b91fd52f5b473650baeff7725b87a6f4f2c1
-python -m pip install 'pip<24.1' 'setuptools<70' wheel ninja
-python -m pip install torch==1.8.1+cu111 torchvision==0.9.1+cu111 -f https://download.pytorch.org/whl/torch_stable.html
-python -m pip install -r experiments/requirements.txt
-python -m pip install --no-build-isolation MinkowskiEngine==0.5.4
+conda env create -f experiments/environment.yml
+conda activate i2l-train
+nvcc --version
+python -c 'import torch; assert torch.version.cuda == "11.1" and torch.cuda.is_available()'
+python -m pip install --no-build-isolation --no-cache-dir --no-deps \
+  --global-option=--blas=openblas --global-option="--blas_include_dirs=$CONDA_PREFIX/include" \
+  MinkowskiEngine==0.5.4
+python -m pip check
+python -c 'import torch, MinkowskiEngine as ME; assert ME.is_cuda_available()'
 ```
 
-MinkowskiEngine requires a CUDA build, BLAS headers and a working C++ toolchain. Follow its [build instructions](https://github.com/NVIDIA/MinkowskiEngine) if the default build does not detect them. Use the pinned torchvision version; the upstream model imports the legacy `model_urls` API.
+Keep the environment's pip version for these legacy [build options](https://github.com/NVIDIA/MinkowskiEngine). The archived CPU check used Python 3.8.16, PyTorch 1.8.1+cu111, torchvision 0.9.1+cu111, MinkowskiEngine 0.5.4 and Lightning 1.5.0. The recipe preserves these versions but is not an exact machine image.
 
 ## Inputs and checks
 
 1. Prepare nuScenes v1.0-trainval with all camera images, LiDAR keyframes and sweeps. Install lidarseg annotations for the downstream stages. Here `/data/nuscenes` contains the metadata directory `v1.0-trainval/`.
-2. Generate the [PPM and SLIC caches](../preprocessing/README.md) for train and validation. Pretraining reads `ppm_v1/<lidar-token>.npz` and `superpixels/superpixels_slic/<camera-token>.png` under this root. Legacy PPM files are supported for trusted local datasets.
+2. Generate the [PPM and SLIC caches](../preprocessing/README.md) with `i2l-prepare`. The default pretraining and verification splits together use all 700 official training scenes. Pretraining reads `ppm_v1/<lidar-token>.npz` and `superpixels/superpixels_slic/<camera-token>.png`. Legacy PPM files are supported for trusted local datasets.
 3. Download the [MoCo v2 ResNet-50 800-epoch checkpoint](https://dl.fbaipublicfiles.com/moco/moco_checkpoints/moco_v2_800ep/moco_v2_800ep_pretrain.pth.tar) from the original authors and place it at `weights/moco_v2.pt` relative to your launch directory. Do not unpack the state dict. Only load trusted checkpoints and self-generated pickle files.
 
 ```bash
-python preprocessing/prepare.py --root /data/nuscenes
+conda activate i2l-train
 python experiments/check.py --slidr ../SLidR
 python experiments/check.py --slidr ../SLidR --backbones
 python experiments/run.py pretrain --slidr ../SLidR --root /data/nuscenes \

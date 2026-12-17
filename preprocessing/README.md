@@ -4,10 +4,13 @@ Use [nuScenes v1.0-trainval](https://www.nuscenes.org/nuscenes) with the metadat
 
 ## Run from the repository root
 
-Use a separate environment for preprocessing. This recipe uses the Python bindings for [Patchwork++](https://github.com/url-kaist/patchwork-plusplus), HDBSCAN, Open3D and scikit-image; the exact historical binaries are not required to read the resulting arrays.
+Use Linux x86-64 with a C/C++ compiler and the OpenGL runtime needed by Open3D and OpenCV. The [Conda recipe](environment.yml) uses the public [Patchwork++ binding](https://pypi.org/project/pypatchworkpp/1.4.1/) in place of the archived local build. Its NumPy requirement differs from the training stack, so preprocessing has [separate dependencies](requirements.txt). Build HDBSCAN after NumPy and Cython are installed.
 
 ```bash
-python -m pip install numpy nuscenes-devkit pyquaternion pillow scikit-image hdbscan open3d pypatchworkpp
+conda env create -f preprocessing/environment.yml
+conda activate i2l-prepare
+python -m pip install --no-build-isolation --no-deps hdbscan==0.8.29
+python -m pip check
 python preprocessing/check.py
 python preprocessing/benchmark.py
 

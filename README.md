@@ -8,10 +8,12 @@ We improve image-to-LiDAR representation learning by reducing spatial quantizati
 
 ## Reproduce the experiments
 
-1. [Prepare nuScenes](preprocessing/README.md). Build compact PPM motion caches and SLIC maps. You need both keyframes and intermediate LiDAR sweeps.
-2. [Train and evaluate](experiments/README.md). Run paired-sweep pretraining with MinkUNet and MoCo v2, then linear probing or 1% fine-tuning on nuScenes lidarseg.
+Use two Linux x86-64 Conda environments. Run each guide from the repository root **including its native build step**:
 
-These recipes are adapted from our SLidR experiments. The guides describe the recovered settings, changes and checks. Datasets and weights are not bundled, and we have not independently reproduced the reported scores with this release.
+1. [Prepare nuScenes](preprocessing/README.md) with [i2l-prepare](preprocessing/environment.yml). Build PPM motion caches and SLIC maps from keyframes and intermediate LiDAR sweeps.
+2. [Train and evaluate](experiments/README.md) with [i2l-train](experiments/environment.yml). Run paired-sweep pretraining with MinkUNet and MoCo v2, then linear probing or 1% fine-tuning on nuScenes lidarseg.
+
+The training recipe follows our archived SLidR environment. We checked dependency resolution for both environments and CPU forward/backward with the archived backbones. We have not verified fresh native builds or reproduced the reported scores with this release. Data and weights are not bundled.
 
 ## Minimal example
 
@@ -21,7 +23,7 @@ These recipes are adapted from our SLidR experiments. The guides describe the re
 2. Project points into the keyframe camera. Apply precomputed object motion in world coordinates for matching only.
 3. Pool normalized voxel and pixel features by superpixel and compute InfoNCE with 3D queries and 2D keys.
 
-Run the [CPU example](example.py) with synthetic data:
+Run the [CPU example](example.py) with synthetic data in a separate Python environment. Do not upgrade PyTorch in `i2l-train`.
 
 ```bash
 python -m pip install "torch>=2.0"
