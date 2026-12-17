@@ -6,7 +6,14 @@ Authors: Wonjun Jo, Kwon Byung-Ki, Kim Ji-Yeon, Hawook Jeong, Kyungdon Joo, and 
 
 We improve image-to-LiDAR representation learning by reducing spatial quantization errors and using LiDAR sweeps captured between camera frames.
 
-## Core implementation
+## Reproduce the experiments
+
+1. [Prepare nuScenes](preprocessing/README.md). Build compact PPM motion caches and SLIC maps. You need both keyframes and intermediate LiDAR sweeps.
+2. [Train and evaluate](experiments/README.md). Run paired-sweep pretraining with MinkUNet and MoCo v2, then linear probing or 1% fine-tuning on nuScenes lidarseg.
+
+These recipes are adapted from our SLidR experiments. The guides describe the recovered settings, changes and checks. Datasets and weights are not bundled, and we have not independently reproduced the reported scores with this release.
+
+## Minimal example
 
 [i2l_remedy.py](i2l_remedy.py) contains a standalone PyTorch implementation of three steps from our [SLidR](https://github.com/valeoai/SLidR)-based experiments:
 
@@ -21,7 +28,7 @@ python -m pip install "torch>=2.0"
 python example.py
 ```
 
-For real data, supply calibrated poses, per-point motion transforms (identity for static points), superpixel maps and encoder features. The release does not include clustering, ICP estimation, backbones, datasets or the full training pipeline.
+This example illustrates the objective only. The experiment code uses the actual paired data loader, SLidR backbones and training pipeline.
 
 ## Citation
 

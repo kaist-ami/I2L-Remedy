@@ -1,0 +1,169 @@
+# Adapted for I2L-Remedy from SLidR (Copyright 2021 Valeo).
+# Modified for paired sweeps and the ACCV training recipe; see LICENSE-SLidR.
+"""Launch the research training path with an unmodified SLidR checkout."""
+
+import argparse
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+SLIDR_COMMIT = "7e47b91fd52f5b473650baeff7725b87a6f4f2c1"
+
+
+def read_config(args):
+    import yaml
+
+    file = args.cfg or Path(__file__).parent / "configs" / (args.stage + ".yaml")
+    with file.open() as handle:
+        cfg = yaml.safe_load(handle)
+    for opt, key in (
+        ("gpus", "num_gpus"),
+        ("workers", "num_threads"),
+        ("epochs", "num_epochs"),
+        ("batch_size", "batch_size"),
+    ):
+        value = getattr(args, opt)
+        if value is not None:
+            cfg[key] = value
+    if cfg["num_gpus"] < 1 or cfg["batch_size"] < 1 or cfg["batch_size"] % cfg["num_gpus"]:
+        raise ValueError("A positive global batch size divisible by the GPU count is required")
+    if cfg["num_threads"] < 0 or cfg["num_epochs"] < 1:
+        raise ValueError("Use nonnegative workers and positive epochs")
+    if cfg["cylindrical_coordinates"] or cfg["dataset"] != "nuscenes":
+        raise ValueError("This recipe is for Cartesian nuScenes experiments")
+    if args.stage == "pretrain":
+        if cfg["model_points"] != "minkunet" or cfg["image_weights"] != "moco_v2":
+            raise ValueError("This recipe uses MinkUNet and MoCo v2")
+        if "ResizedCrop" not in (cfg["transforms_mixed"] or []):
+            raise ValueError("ResizedCrop is required for pixel/superpixel matching")
+    elif cfg["freeze_layers"] != (args.stage == "linear"):
+        raise ValueError("The selected config does not match the downstream stage")
+    cfg.update(root=str(args.root.resolve()), working_dir=str(args.output.resolve()), datetime="")
+    return cfg
+
+
+def add_slidr(path):
+    commit = subprocess.check_output(["git", "-C", str(path), "rev-parse", "HEAD"], text=True).strip()
+    if commit != SLIDR_COMMIT:
+        raise ValueError(f"Expected SLidR revision {SLIDR_COMMIT}, got {commit}")
+    sys.path.insert(0, str(path.resolve()))
+
+
+def pretrain(config):
+    from pretrain.model_builder import make_model
+
+    from lightning_datamodule_ours import PretrainDataModule
+    from lightning_trainer_ours import LightningPretrain
+
+    # Upstream resolves this location relative to the launch directory.
+    if not Path("weights/moco_v2.pt").is_file():
+        raise FileNotFoundError("Place MoCo v2 800-epoch weights at weights/moco_v2.pt (see README)")
+    model_points, model_images = make_model(config)
+    if config["num_gpus"] > 1:
+        import MinkowskiEngine as ME
+        from torch import nn
+
+        model_points = ME.MinkowskiSyncBatchNorm.convert_sync_batchnorm(model_points)
+        model_images = nn.SyncBatchNorm.convert_sync_batchnorm(model_images)
+    return LightningPretrain(model_points, model_images, config), PretrainDataModule(config)
+
+
+def downstream(config, weights):
+    import torch
+    from downstream.dataloader_nuscenes import NuScenesDataset
+    from downstream.lightning_datamodule import DownstreamDataModule
+    from downstream.lightning_trainer import LightningDownstream
+    from downstream.model_builder import make_model
+    from nuscenes.nuscenes import NuScenes
+    from utils.metrics import compute_IoU_from_cmatrix
+    from utils.transforms import make_transforms_clouds
+
+    class SegData(DownstreamDataModule):
+        def setup(self, stage):
+            # Pass one shared instance to bypass upstream's fixed datasets/nuscenes path.
+            nusc = NuScenes(version="v1.0-trainval", dataroot=config["root"], verbose=False)
+            self.train_dataset = NuScenesDataset(
+                "train", config, transforms=make_transforms_clouds(config), cached_nuscenes=nusc
+            )
+            self.val_dataset = NuScenesDataset("val", config, cached_nuscenes=nusc)
+            self.num_workers = config["num_threads"]
+
+    class Segmentation(LightningDownstream):
+        def validation_epoch_end(self, outputs):
+            # Single GPU: no distributed sampler padding and no all_gather.
+            cm = torch.stack([row[1] for row in outputs]).sum(0)
+            miou, fw_iou, _ = compute_IoU_from_cmatrix(cm, self.ignore_index)
+            self.log("m_IoU", miou, prog_bar=True, logger=False)
+            self.log("fw_IoU", fw_iou, prog_bar=True, logger=False)
+            self.train_losses.clear()
+            self.val_losses.clear()
+            print(f"Epoch {self.current_epoch + 1}: val mIoU {100 * miou:.3f}")
+            if not config["smoke"] and self.current_epoch + 1 == self._config["num_epochs"]:
+                self.save()
+
+    model = make_model(config, str(weights))
+    return Segmentation(model, config), SegData(config)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("stage", choices=["pretrain", "linear", "finetune"])
+    parser.add_argument("--slidr", type=Path, required=True, help="Pinned upstream checkout")
+    parser.add_argument("--root", type=Path, required=True, help="nuScenes root with v1.0-trainval/")
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--cfg", type=Path, help="Complete stage YAML instead of the included recipe")
+    parser.add_argument("--weights", type=Path, help="Pretraining model.pt for downstream tasks")
+    parser.add_argument("--gpus", type=int)
+    parser.add_argument("--workers", type=int, help="Total loader workers")
+    parser.add_argument("--batch-size", type=int, help="Global number of keyframes")
+    parser.add_argument("--epochs", type=int)
+    parser.add_argument(
+        "--smoke", action="store_true", help="One train + validation batch; no checkpoint"
+    )
+    args = parser.parse_args()
+
+    cfg = read_config(args)
+    is_pretrain = args.stage == "pretrain"
+    if not is_pretrain and (not args.weights or not args.weights.is_file() or cfg["num_gpus"] != 1):
+        parser.error("Linear and fine-tuning runs require --gpus 1 and an existing --weights model.pt")
+    if is_pretrain and args.weights:
+        parser.error("--weights is for downstream stages only")
+    if not (args.root / "v1.0-trainval").is_dir():
+        parser.error("--root must point to the nuScenes directory containing v1.0-trainval/")
+    if args.output.exists() and any(args.output.glob("*model.pt")):
+        parser.error("Choose a new output path to avoid overwriting existing checkpoints")
+    add_slidr(args.slidr)
+    os.environ.setdefault("OMP_NUM_THREADS", "1")
+    import pytorch_lightning as pl
+    import torch
+    import yaml
+    from pytorch_lightning.plugins import DDPPlugin
+
+    if torch.cuda.device_count() < cfg["num_gpus"]:
+        parser.error("Not enough visible CUDA devices for this configuration")
+    args.output.mkdir(parents=True, exist_ok=True)
+    cfg["smoke"] = args.smoke
+    if int(os.environ.get("LOCAL_RANK", "0")) == 0:
+        with (args.output / "config.yaml").open("w") as handle:
+            yaml.safe_dump(cfg, handle)
+    module, data = pretrain(cfg) if is_pretrain else downstream(cfg, args.weights)
+    ddp = {}
+    if cfg["num_gpus"] > 1:
+        ddp.update(accelerator="ddp", plugins=DDPPlugin(find_unused_parameters=False))
+    trainer = pl.Trainer(
+        gpus=cfg["num_gpus"],
+        max_epochs=cfg["num_epochs"],
+        default_root_dir=cfg["working_dir"],
+        checkpoint_callback=False,
+        num_sanity_val_steps=0,
+        check_val_every_n_epoch=5 if is_pretrain and not args.smoke else 1,
+        logger=False,
+        fast_dev_run=args.smoke,
+        **ddp,
+    )
+    trainer.fit(module, datamodule=data)
+
+
+if __name__ == "__main__":
+    main()

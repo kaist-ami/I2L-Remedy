@@ -1,0 +1,27 @@
+# Adapted for I2L-Remedy from SLidR (Copyright 2021 Valeo).
+# Modified for paired sweeps and the ACCV training recipe; see LICENSE-SLidR.
+dataset: "nuscenes"
+cylindrical_coordinates: False
+voxel_size: 0.05
+batch_size: 16
+optimizer: 'sgd'
+scheduler: 'cosine'
+lr: 0.02
+lr_head: 2.0
+sgd_momentum: 0.9
+sgd_dampening: 0.1
+weight_decay: 0.0001
+weight_decay_head: Null
+num_epochs: 100
+num_gpus: 1
+num_threads: 4
+kernel_size: 3
+bn_momentum: 0.02
+training: "validate"
+loss: "lovasz"
+freeze_layers: False
+transforms_clouds: ["Rotation", "FlipAxis"]
+dataset_skip_step: 100
+model_n_out: 17
+ignore_index: 0
+normalize_features: False

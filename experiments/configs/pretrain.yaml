@@ -1,0 +1,35 @@
+# Adapted for I2L-Remedy from SLidR (Copyright 2021 Valeo).
+# Modified for paired sweeps and the ACCV training recipe; see LICENSE-SLidR.
+dataset: "nuscenes"
+cylindrical_coordinates: False
+voxel_size: 0.05
+batch_size: 16
+only_front: False
+lr: 0.5
+sgd_momentum: 0.9
+sgd_dampening: 0.1
+weight_decay: 0.0001
+num_epochs: 50
+num_gpus: 4
+num_threads: 16
+kernel_size: 3
+model_n_out: 64
+bn_momentum: 0.05
+crop_size: [224, 416]
+crop_ratio: [1.5555555555555556, 1.8888888888888888]
+model_points: "minkunet"
+image_weights: "moco_v2"
+images_encoder: "resnet50"
+decoder: "dilation"
+NCE_temperature: 0.07
+training: "parametrize"
+transforms_clouds: ["Rotation", "FlipAxis"]
+transforms_mixed: ["DropCuboids", "ResizedCrop", "FlipHorizontal"]
+superpixels_type: "slic"
+dataset_skip_step: 1
+icp: True
+moving_reject: False
+unlabel_reject: False
+ground_reject: False
+normalize_features: True
+superpixel_size: 150
