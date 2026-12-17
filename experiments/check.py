@@ -32,9 +32,44 @@ def example():
     return scan() + tuple([value] for value in scan())
 
 
+def check_backbones(config):
+    """Exercise the actual sparse encoder and MoCo decoder without nuScenes."""
+    from run import pretrain
+
+    torch.manual_seed(4)
+    config.update(num_gpus=1, smoke=True)
+    model, _ = pretrain(config)
+    model.log = lambda *args, **kwargs: None  # no Lightning trainer in this test
+    batch = minkunet_collate_pair_fn([example(), example()])
+    # Use varied voxels so sparse BatchNorm has enough support at every scale.
+    count = 2048
+    rng = np.random.default_rng(7)
+    coords = []
+    for scan in range(4):
+        flat = rng.choice(128**3, size=count, replace=False)
+        xyz = np.unravel_index(flat, (128, 128, 128))
+        coords.append(np.column_stack([np.full(count, scan), *xyz]))
+    batch["sinput_C"] = torch.tensor(np.vstack(coords), dtype=torch.int32)
+    batch["sinput_F"] = torch.rand(4 * count, 1)
+    batch["pairing_points"] = torch.tensor([i*count+j for i in range(4) for j in (0, 1, 2)])
+    batch["input_I"] = torch.rand(4, 3, 64, 64)
+    batch["superpixels"] = torch.zeros(4, 64, 64, dtype=torch.int32)
+    batch["superpixels"][:, :, 2:] = 1
+    loss = model.training_step(batch, 0)
+    assert torch.isfinite(loss)
+    loss.backward()
+    for net in (model.model_points, model.model_images.decoder):
+        grads = [p.grad for p in net.parameters() if p.grad is not None]
+        assert grads and all(g.isfinite().all() for g in grads)
+        assert any(g.abs().sum() > 0 for g in grads)
+    print("Passed: sparse encoder and MoCo decoder CPU forward/backward")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--slidr", type=Path, required=True)
+    parser.add_argument("--backbones", action="store_true",
+                        help="also run the real CPU backbones; needs the training stack and MoCo")
     args = parser.parse_args()
     add_slidr(args.slidr)
     if hasattr(torch.sparse, "check_sparse_tensor_invariants"):
@@ -76,6 +111,8 @@ def main():
             )
         assert configs["linear"]["freeze_layers"] and not configs["finetune"]["freeze_layers"]
         config = configs["pretrain"]
+        if args.backbones:
+            check_backbones(config)
     batch = minkunet_collate_pair_fn([example(), example()])
     assert batch["sinput_C"][:, 0].tolist() == [0, 0, 1, 1, 2, 2, 3, 3]
     assert batch["pairing_images"][:, 0].tolist() == [0] * 3 + [1] * 3 + [2] * 3 + [3] * 3

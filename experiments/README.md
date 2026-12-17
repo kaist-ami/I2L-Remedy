@@ -4,7 +4,7 @@ This directory adapts the ACCV research code for the **MinkUNet + MoCo v2** expe
 
 ## Environment
 
-Run the commands from the repository root. The training stack is older than the standalone example and should use a separate Linux/CUDA environment. The archived requirements target Python 3.8-compatible packages, PyTorch 1.8.1, torchvision 0.9.1, MinkowskiEngine 0.5.3 and PyTorch Lightning 1.4.0. Use a CUDA toolkit matching your PyTorch wheel and a compatible compiler. The following is a setup recipe for CUDA 11.1, not a verified lockfile. Install preprocessing dependencies separately as described in the [main README](../README.md).
+Run the commands from the repository root. Use a separate Linux environment for the legacy training stack. We verified CPU model construction and backpropagation in the archived environment (Python 3.8, PyTorch 1.8.1+cu111, torchvision 0.9.1, MinkowskiEngine 0.5.4 and Lightning 1.5.0). This is a setup recipe, not a complete lockfile. The CUDA 11 stack does not target Blackwell. Install [preprocessing dependencies](../preprocessing/README.md) separately.
 
 ```bash
 git clone https://github.com/valeoai/SLidR.git ../SLidR
@@ -12,7 +12,7 @@ git -C ../SLidR switch --detach 7e47b91fd52f5b473650baeff7725b87a6f4f2c1
 python -m pip install 'pip<24.1' 'setuptools<70' wheel ninja
 python -m pip install torch==1.8.1+cu111 torchvision==0.9.1+cu111 -f https://download.pytorch.org/whl/torch_stable.html
 python -m pip install -r experiments/requirements.txt
-python -m pip install --no-build-isolation MinkowskiEngine==0.5.3
+python -m pip install --no-build-isolation MinkowskiEngine==0.5.4
 ```
 
 MinkowskiEngine requires a CUDA build, BLAS headers and a working C++ toolchain. Follow its [build instructions](https://github.com/NVIDIA/MinkowskiEngine) if the default build does not detect them. Use the pinned torchvision version; the upstream model imports the legacy `model_urls` API.
@@ -26,11 +26,12 @@ MinkowskiEngine requires a CUDA build, BLAS headers and a working C++ toolchain.
 ```bash
 python preprocessing/prepare.py --root /data/nuscenes
 python experiments/check.py --slidr ../SLidR
+python experiments/check.py --slidr ../SLidR --backbones
 python experiments/run.py pretrain --slidr ../SLidR --root /data/nuscenes \
   --output runs/smoke --gpus 1 --batch-size 1 --workers 0 --smoke
 ```
 
-`check.py` uses synthetic data on CPU. It needs only PyTorch, NumPy, PyYAML, pyquaternion and the SLidR checkout. It tests cache loading, motion transforms, the keyframe/sweep batch offsets, superpixel pooling and backpropagation through the upstream InfoNCE loss. `--smoke` instead runs one real training and validation batch on CUDA and does not save a checkpoint.
+`check.py` uses synthetic data on CPU. Its default mode needs only PyTorch, NumPy, PyYAML, pyquaternion and the SLidR checkout. It tests cache loading, motion transforms, batch offsets, superpixel pooling and backpropagation through InfoNCE. Add `--backbones` with the training stack and MoCo weights to check finite, nonzero gradients through the real sparse encoder and image decoder. Neither CPU check needs nuScenes. `--smoke` instead runs one real training and validation batch on CUDA and does not save a checkpoint.
 
 ## Run
 
