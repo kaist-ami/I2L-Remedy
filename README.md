@@ -4,9 +4,24 @@ Authors: Wonjun Jo, Kwon Byung-Ki, Kim Ji-Yeon, Hawook Jeong, Kyungdon Joo, and 
 
 [Project](https://sr-i2l.github.io/) | [Paper](https://openaccess.thecvf.com/content/ACCV2024/html/Jo_The_Devil_is_in_the_Details_Simple_Remedies_for__ACCV_2024_paper.html) | [arXiv](https://arxiv.org/abs/2501.09485)
 
-This repository is based on [SLidR](https://github.com/valeoai/SLidR)
+We improve image-to-LiDAR representation learning by reducing spatial quantization errors and using LiDAR sweeps captured between camera frames.
 
-Code will be updated soon.
+## Core implementation
+
+[i2l_remedy.py](i2l_remedy.py) contains a standalone PyTorch implementation of three steps from our [SLidR](https://github.com/valeoai/SLidR)-based experiments:
+
+1. Quantize each sweep into 5 cm Cartesian voxels and map raw point IDs to voxel IDs.
+2. Project points into the keyframe camera. Apply precomputed object motion in world coordinates for matching only.
+3. Pool normalized voxel and pixel features by superpixel and compute InfoNCE with 3D queries and 2D keys.
+
+Run the [CPU example](example.py) with synthetic data:
+
+```bash
+python -m pip install "torch>=2.0"
+python example.py
+```
+
+For real data, supply calibrated poses, per-point motion transforms (identity for static points), superpixel maps and encoder features. The release does not include clustering, ICP estimation, backbones, datasets or the full training pipeline.
 
 ## Citation
 
