@@ -29,7 +29,7 @@ python preprocessing/prepare.py --root "$DATA"
 
 **Upgrading:** the PyPI `pypatchworkpp==1.4.1` wheel and other Eigen versions can change ground masks and subsequent motion estimates. If you used the wheel, regenerate PPM in a fresh data root with the pinned sources above. Existing files are skipped, not upgraded. SLIC is independent of Patchwork++.
 
-The default `--split train` selects the 700 official training scenes in metadata order, including SLidR's 100 verification scenes. Expect 28,130 PPM archives and 168,780 SLIC masks. Table 3 does not require these caches for the 150 validation scenes. Use `--split all` only to process all 850 trainval scenes, including validation sweeps and images.
+The default `--split train` covers 700 training scenes, including SLidR's 100 verification scenes. Expect 28,130 PPM archives and 168,780 SLIC masks. Segmentation evaluation needs no validation caches. Use `--split all` only to process all 850 trainval scenes.
 
 `--start` and `--stop` index the **selected split** after filtering. Ranges are zero-based and half-open: `--start 0 --stop 350` and `--start 350 --stop 700` partition the training scenes. Use `--split all` to retain the previous raw trainval indexing when resuming old ranges.
 

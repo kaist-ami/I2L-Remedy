@@ -1,4 +1,4 @@
-"""Small CPU checks for paired-sweep training and Table 3 evaluation."""
+"""CPU checks for paired-sweep training and nuScenes segmentation."""
 
 import argparse
 import pickle
@@ -125,7 +125,7 @@ def check_evaluation(configs):
     logits[:, 0] = -1
     primary, diagnostic = point_confusions(logits, batch)
     assert torch.equal(primary, diagnostic)
-    print("Passed: Table 3 recipes, raw-point validation and both mIoU conventions")
+    print("Passed: segmentation recipes, raw-point validation and both mIoU conventions")
 
 
 def main():

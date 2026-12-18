@@ -45,7 +45,7 @@ CUDA_VISIBLE_DEVICES=0 bash experiments/blackwell/python.sh experiments/run.py p
 ```
 
 Only after the smoke check passes, continue with [training](../README.md#run)
-and [evaluation](../README.md#evaluate-table-3). The default four-GPU
+and [evaluation](../README.md#evaluate-on-nuscenes). The default four-GPU
 pretraining and the two-GPU alternative differ in per-device negatives.
 Dependency resolution and patch application are not end-to-end verification.
 

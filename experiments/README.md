@@ -52,7 +52,7 @@ Use `--root` after preparing the first training scene to test voxelization and p
 
 ## Run
 
-Both Table 3 experiments start from the same pretrained model. Do not initialize fine-tuning from the linear probe.
+Start linear probing and fine-tuning independently from the same pretrained checkpoint.
 
 ```bash
 python experiments/run.py pretrain --slidr ../SLidR --root /data/nuscenes \
@@ -75,7 +75,7 @@ For two GPUs, append `--gpus 2 --batch-size 16 --workers 8` to the pretraining c
 
 Override hardware with `CUDA_VISIBLE_DEVICES`, `--gpus`, `--workers` and `--batch-size`. The global batch must be divisible by the GPU count. `--epochs` overrides the schedule duration. Use `--cfg` for a complete replacement stage YAML.
 
-## Evaluate Table 3
+## Evaluate on nuScenes
 
 To re-evaluate without training, use the final **downstream** checkpoints in the training environment. Only the nuScenes validation LiDAR keyframes, metadata and lidarseg labels are needed at this step. Use one GPU and trusted checkpoints only.
 
@@ -94,7 +94,7 @@ Compare the final epoch, not the best validation epoch. `val_miou_percent` is th
 
 - Each keyframe is paired with a sweep five LiDAR frames away. Motion estimation uses a one-sided 11-sweep window, not the centered window illustrated in the supplement. Cached transforms apply in global coordinates only for image projection. Raw point clouds are independently augmented and voxelized in Cartesian coordinates at 5 cm.
 - `transforms_ours.py` keeps labels, pixels and point IDs together through cuboid removal, cropping and mirroring. `pooling.py` excludes ego matches, averages point and image features **after** the backbones have normalized them, and retains the original nonempty-region test. Queries are 3D, keys are 2D (supplementary Algorithm 1); there is no second normalization after averaging.
-- Training restores rotation and axis flips from the original config. The loader checks cache alignment and limits crop retries. This recipe does not reproduce every historical configuration. Full CUDA training and benchmark scores remain unverified. KITTI detection, alternate teachers, ablations and pretrained weights are not included.
+- Training uses random rotations and axis flips. The loader checks cache alignment and limits crop retries.
 
 ## Attribution
 

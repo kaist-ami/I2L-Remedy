@@ -1,4 +1,4 @@
-"""Evaluate a final Table 3 nuScenes checkpoint without rerunning training."""
+"""Evaluate a final nuScenes segmentation checkpoint without retraining."""
 
 import argparse
 import inspect
@@ -18,7 +18,7 @@ def protocol(config, epoch=None):
     for key in ("dataset", "model_n_out", "ignore_index", "freeze_layers", "dataset_skip_step",
                 "training", "num_epochs", "voxel_size", "cylindrical_coordinates"):
         if config.get(key) != expected[key]:
-            raise ValueError(f"Expected a Table 3 downstream checkpoint; check {key}")
+            raise ValueError(f"Expected a nuScenes segmentation checkpoint; check {key}")
     if config.get("smoke"):
         raise ValueError("Smoke tests are not evaluation checkpoints")
     # The original SLidR downstream saver writes only config and model_points.
