@@ -4,11 +4,18 @@ This directory adapts the ACCV research code for the **MinkUNet + MoCo v2** expe
 
 ## Environment
 
-From the repository root on Linux x86-64, use a CUDA 11.1-compatible GPU, the matching CUDA toolkit (`nvcc` on PATH), its runtime libraries, and a compatible C++ compiler. The original CUDA 11.1 binaries do not target Blackwell. This [Conda recipe](environment.yml) loads [the pinned training dependencies](requirements.txt); build MinkowskiEngine **after** PyTorch is installed, with the GPU visible.
+For an RTX PRO 6000 Blackwell, follow the [CUDA 12.8 build](blackwell/README.md) instead. Both setups require the same SLidR checkout. Do not mix their Python or CUDA packages.
 
 ```bash
 git clone https://github.com/valeoai/SLidR.git ../SLidR
 git -C ../SLidR switch --detach 7e47b91fd52f5b473650baeff7725b87a6f4f2c1
+```
+
+### CUDA 11.1
+
+From the repository root on Linux x86-64, use a CUDA 11.1-compatible GPU, the matching CUDA toolkit (`nvcc` on PATH), its runtime libraries, and a compatible C++ compiler. The original CUDA 11.1 binaries do not target Blackwell. This [Conda recipe](environment.yml) loads [the pinned training dependencies](requirements.txt); build MinkowskiEngine **after** PyTorch is installed, with the GPU visible.
+
+```bash
 conda env create -f experiments/environment.yml
 conda activate i2l-train
 nvcc --version
@@ -24,6 +31,8 @@ Keep the pinned pip version for these legacy [build options](https://github.com/
 
 ## Inputs and checks
 
+The commands below use CUDA 11.1. On Blackwell, keep `i2l-cu128` active and use `bash experiments/blackwell/python.sh` in place of `python` for checks, training and evaluation.
+
 1. Prepare nuScenes v1.0-trainval with all camera images, LiDAR keyframes and sweeps. Install lidarseg annotations for the downstream stages. Here `/data/nuscenes` contains the metadata directory `v1.0-trainval/`.
 2. Generate the [PPM and SLIC caches](../preprocessing/README.md) with `i2l-prepare`. The default pretraining and verification splits together use all 700 official training scenes. Pretraining reads `ppm_v1/<lidar-token>.npz` and `superpixels/superpixels_slic/<camera-token>.png`. Legacy PPM files are supported for trusted local datasets.
 3. Download the [MoCo v2 ResNet-50 800-epoch checkpoint](https://dl.fbaipublicfiles.com/moco/moco_checkpoints/moco_v2_800ep/moco_v2_800ep_pretrain.pth.tar) from the original authors and place it at `weights/moco_v2.pt` relative to your launch directory. Do not unpack the state dict. Only load trusted checkpoints and self-generated pickle files.
@@ -32,11 +41,14 @@ Keep the pinned pip version for these legacy [build options](https://github.com/
 conda activate i2l-train
 python experiments/check.py --slidr ../SLidR
 python experiments/check.py --slidr ../SLidR --backbones
+python experiments/check.py --slidr ../SLidR --root /data/nuscenes
 python experiments/run.py pretrain --slidr ../SLidR --root /data/nuscenes \
   --output runs/smoke --gpus 1 --batch-size 1 --workers 0 --smoke
 ```
 
 `check.py` uses synthetic data on CPU. Its default mode needs only PyTorch, NumPy, PyYAML, pyquaternion and the SLidR checkout. It tests cache loading, motion transforms, batch offsets, superpixel pooling, InfoNCE backward and point-level mIoU. Add `--backbones` with the training stack and MoCo weights to check finite, nonzero gradients through the real sparse encoder and image decoder. Neither CPU check needs nuScenes. `--smoke` instead runs one real training and validation batch on CUDA and does not save a checkpoint.
+
+Use `--root` after preparing the first training scene to test voxelization and pixel correspondences on an actual keyframe and its paired sweep. This CPU check needs the training stack; it does not run or score a training epoch.
 
 ## Run
 
@@ -76,7 +88,7 @@ python experiments/evaluate.py --slidr ../SLidR --root /data/nuscenes \
 
 [evaluate.py](evaluate.py) identifies the protocol from the saved configuration, checks the schedule and label fraction, and loads the entire segmentation model strictly. It maps voxel predictions back to raw points, suppresses class 0 as in training validation, and pools the confusion matrices across all 6,019 validation keyframes before averaging IoU over the 16 scored classes.
 
-Compare the final epoch, not the best validation epoch. The paper's **Ours** row reports 45.2% mIoU for 100% linear probing and 42.7% for 1% fine-tuning. `difference_pp` is the measured score minus that reference, in percentage points. Omit `--output` to print the results without writing a file.
+Compare the final epoch, not the best validation epoch. `val_miou_percent` is the primary score. `difference_pp` subtracts the paper value (45.2 for linear probing, 42.7 for fine-tuning). `diagnostic_allow_void` reports mIoU (%) if class 0 can be predicted, as in standalone SLidR; it is not a replacement for the primary score. Older SLidR files do not record the epoch (`checkpoint_epoch: null`), so verify the final epoch in the training log. Omit `--output` to print the results without writing a file.
 
 ## What this version implements
 

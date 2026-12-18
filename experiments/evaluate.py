@@ -8,7 +8,7 @@ from pathlib import Path
 from run import add_slidr
 
 
-def protocol(config):
+def protocol(config, epoch=None):
     """Recognize the two released downstream recipes, not the pretraining head."""
     import yaml
 
@@ -21,11 +21,14 @@ def protocol(config):
             raise ValueError(f"Expected a Table 3 downstream checkpoint; check {key}")
     if config.get("smoke"):
         raise ValueError("Smoke tests are not evaluation checkpoints")
+    # The original SLidR downstream saver writes only config and model_points.
+    if epoch is not None and epoch != expected["num_epochs"]:
+        raise ValueError(f"Expected final {stage} epoch {expected['num_epochs']}, got {epoch}")
     return stage
 
 
-def point_confusion(logits, batch):
-    """Match SLidR validation: suppress class 0 and map each voxel back to raw points."""
+def point_confusions(logits, batch):
+    """Map the same forward pass to raw points under both SLidR conventions."""
     import torch
     from utils.metrics import confusion_matrix
 
@@ -33,24 +36,29 @@ def point_confusion(logits, batch):
         raise ValueError("Non-finite segmentation logits")
     scores = logits.softmax(1)
     scores[:, 0] = 0
-    preds = scores.argmax(1).cpu().split(batch["len_batch"])
-    points = torch.cat([p[idx.long()] for p, idx in zip(preds, batch["inverse_indexes"])])
+    # Training validation suppresses class 0. Standalone SLidR allows it.
+    preds = torch.stack((scores.argmax(1), logits.argmax(1)), dim=1).cpu()
+    frames = preds.split(batch["len_batch"])
+    points = torch.cat([p[idx.long()] for p, idx in zip(frames, batch["inverse_indexes"])])
     labels = torch.cat(batch["evaluation_labels"]).long()
-    return confusion_matrix(points, labels, 17)
+    return torch.stack([confusion_matrix(choice, labels, 17) for choice in points.T])
 
 
-def summarize(hist, stage):
+def summarize(matrices, stage):
     from utils.metrics import compute_IoU_from_cmatrix
 
+    hist, allow_void = matrices
     if not hist[1:].sum():
         raise ValueError("No labeled validation points")
     miou, _, _ = compute_IoU_from_cmatrix(hist, ignore_index=0)
+    diagnostic, _, _ = compute_IoU_from_cmatrix(allow_void, ignore_index=0)
     reference = {"linear": 45.2, "finetune": 42.7}[stage]
     return {
         "stage": stage,
         "val_miou_percent": round(100 * miou, 4),
         "paper_miou_percent": reference,
         "difference_pp": round(100 * miou - reference, 4),
+        "diagnostic_allow_void": round(100 * diagnostic, 4),
     }
 
 
@@ -66,7 +74,8 @@ def evaluate(args):
     opts = {"weights_only": True} if "weights_only" in inspect.signature(torch.load).parameters else {}
     ckpt = torch.load(args.weights, map_location="cpu", **opts)
     config = ckpt["config"]
-    stage = protocol(config)
+    epoch = ckpt.get("epoch")
+    stage = protocol(config, epoch)
     model = make_model(config)
     model.load_state_dict(ckpt["model_points"], strict=True)
     model.cuda().eval()
@@ -83,8 +92,9 @@ def evaluate(args):
     with torch.no_grad():
         for batch in tqdm(loader, desc=stage):
             sparse = SparseTensor(batch["sinput_F"].cuda(), batch["sinput_C"].cuda())
-            matrices.append(point_confusion(model(sparse).F, batch))
-    return {"val_keyframes": len(val), **summarize(torch.stack(matrices).sum(0), stage)}
+            matrices.append(point_confusions(model(sparse).F, batch))
+    return {"val_keyframes": len(val), "checkpoint_epoch": epoch,
+            **summarize(torch.stack(matrices).sum(0), stage)}
 
 
 def main():

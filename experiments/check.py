@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 from dataloader_nuscenes_ours import minkunet_collate_pair_fn
-from evaluate import point_confusion, protocol, summarize
+from evaluate import point_confusions, protocol, summarize
 from pairing import correct_motion, load_pair
 from pooling import pool_pairs
 from run import add_slidr, read_config
@@ -65,9 +65,38 @@ def check_backbones(config):
     print("Passed: sparse encoder and MoCo decoder CPU forward/backward")
 
 
+def check_data(config, root):
+    from dataloader_nuscenes_ours import NuScenesMatchDataset
+    from transforms_ours import make_transforms_asymmetrical_val
+
+    config = dict(config, root=str(root.resolve()))
+    data = NuScenesMatchDataset("train", config, mixed_transforms=make_transforms_asymmetrical_val(config))
+    if len(data) != 28130:
+        raise ValueError(f"Expected 28,130 training keyframes; got {len(data)}")
+    batch = minkunet_collate_pair_fn([data[0]])
+    points = batch["pairing_points"].long()
+    cameras, y, x = batch["pairing_images"].long().T
+    n, _, h, w = batch["input_I"].shape
+    assert points.numel() == cameras.numel() > 0
+    assert 0 <= points.min() and points.max() < len(batch["sinput_C"])
+    assert set(batch["sinput_C"][points, 0].tolist()) == {0, 1}
+    assert n == 12 and batch["superpixels"].shape == (n, h, w)
+    assert 0 <= cameras.min() and cameras.max() < n
+    assert 0 <= y.min() and y.max() < h and 0 <= x.min() and x.max() < w
+    print("Passed: first real keyframe/sweep pair, PPM, SLIC, voxelization and projections")
+
+
 def check_evaluation(configs):
     for stage in ("linear", "finetune"):
         assert protocol(configs[stage]) == stage
+        final_epoch = configs[stage]["num_epochs"]
+        assert protocol(configs[stage], final_epoch) == stage
+        try:
+            protocol(configs[stage], final_epoch - 1)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("Accepted an intermediate checkpoint")
     for config in (configs["pretrain"], dict(configs["linear"], smoke=True),
                    dict(configs["finetune"], dataset_skip_step=1)):
         try:
@@ -86,16 +115,23 @@ def check_evaluation(configs):
         "inverse_indexes": [torch.tensor([1, 0, 0, 1], dtype=torch.int32), torch.arange(15)],
         "evaluation_labels": [torch.tensor([0, 1, 1, 2]), torch.arange(2, 17)],
     }
-    hist = point_confusion(logits, batch)
+    matrices = point_confusions(logits, batch)
+    hist, allow_void = matrices
     assert hist.sum() == 19 and hist[1, 1] == 2 and hist[2, 3] == 1
-    result = summarize(hist, "linear")
+    assert allow_void[:, 0].sum() == 19
+    result = summarize(matrices, "linear")
     assert result["val_miou_percent"] == 93.75 and result["difference_pp"] == 48.55
-    print("Passed: Table 3 recipes, raw-point validation and mIoU reduction")
+    assert result["diagnostic_allow_void"] == 0
+    logits[:, 0] = -1
+    primary, diagnostic = point_confusions(logits, batch)
+    assert torch.equal(primary, diagnostic)
+    print("Passed: Table 3 recipes, raw-point validation and both mIoU conventions")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--slidr", type=Path, required=True)
+    parser.add_argument("--root", type=Path, help="also load the first prepared train pair on CPU")
     parser.add_argument("--backbones", action="store_true",
                         help="also run the real CPU backbones; needs the training stack and MoCo")
     args = parser.parse_args()
@@ -140,6 +176,8 @@ def main():
         assert configs["linear"]["freeze_layers"] and not configs["finetune"]["freeze_layers"]
         check_evaluation(configs)
         config = configs["pretrain"]
+        if args.root:
+            check_data(config, args.root)
         if args.backbones:
             check_backbones(config)
     batch = minkunet_collate_pair_fn([example(), example()])

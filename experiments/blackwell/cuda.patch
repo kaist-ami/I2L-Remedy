@@ -1,0 +1,42 @@
+diff --git a/setup.py b/setup.py
+--- a/setup.py
++++ b/setup.py
+@@ -121,2 +120,0 @@
+-run_command("rm", "-rf", "build")
+-run_command("pip", "uninstall", "MinkowskiEngine", "-y")
+@@ -289 +287 @@
+-    NVCC_FLAGS += ["-O3"]
++    NVCC_FLAGS += ["-O2", "-include", str(SRC_PATH / "cuda_extra.cuh")]
+diff --git a/src/cuda_extra.cuh b/src/cuda_extra.cuh
+new file mode 100644
+--- /dev/null
++++ b/src/cuda_extra.cuh
+@@ -0,0 +1,12 @@
++#pragma once
++#include <cstdint>
++#include <limits>
++#include <thrust/device_vector.h>
++#include <thrust/execution_policy.h>
++#include <thrust/for_each.h>
++#include <thrust/iterator/zip_iterator.h>
++#include <thrust/remove.h>
++#include <thrust/scan.h>
++#include <thrust/sequence.h>
++#include <thrust/transform.h>
++#include <thrust/unique.h>
+diff --git a/src/3rdparty/concurrent_unordered_map.cuh b/src/3rdparty/concurrent_unordered_map.cuh
+--- a/src/3rdparty/concurrent_unordered_map.cuh
++++ b/src/3rdparty/concurrent_unordered_map.cuh
+@@ -20 +20 @@
+-#include <cudf/detail/nvtx/ranges.hpp>
++#define CUDF_FUNC_RANGE() ((void)0)
+@@ -187 +187 @@
+-    return std::unique_ptr<Self, std::function<void(Self*)>>{
++    return std::shared_ptr<Self>{
+diff --git a/src/spmm.cu b/src/spmm.cu
+--- a/src/spmm.cu
++++ b/src/spmm.cu
+@@ -27 +27,3 @@
++#include <torch/extension.h>
++#include <thrust/sort.h>
+ #include "gpu.cuh"

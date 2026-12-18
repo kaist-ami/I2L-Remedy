@@ -19,13 +19,13 @@ These are published reference scores, not results measured with this release.
 
 Use two Linux x86-64 Conda environments. Run each guide from the repository root **including its native build step**:
 
-1. [Prepare nuScenes](preprocessing/README.md) with [i2l-prepare](preprocessing/environment.yml). Build PPM motion caches and SLIC maps from keyframes and intermediate LiDAR sweeps.
-2. [Train](experiments/README.md#run) with [i2l-train](experiments/environment.yml). Pretrain MinkUNet with MoCo v2, then fit the linear probe and fine-tune a separate copy of the encoder.
+1. [Prepare nuScenes](preprocessing/README.md) with [i2l-prepare](preprocessing/environment.yml). Build the pinned Patchwork++ binding, then generate PPM motion caches and SLIC maps. If you previously used the PyPI wheel, regenerate PPM in a fresh directory.
+2. [Train](experiments/README.md#run) with the [CUDA 11.1 environment](experiments/environment.yml) or the [CUDA 12.8 setup for Blackwell](experiments/blackwell/README.md). Pretrain MinkUNet with MoCo v2, then fit the linear probe and fine-tune a separate copy of the encoder.
 3. [Evaluate the final checkpoints](experiments/README.md#evaluate-table-3) on nuScenes lidarseg. The [evaluation script](experiments/evaluate.py) reports validation mIoU and the difference from Table 3 in percentage points.
 
 **PPM cache size.** We [store each motion transform once per cluster](preprocessing/README.md#what-is-stored) instead of repeating it for every point. For 1,449 nuScenes training pairs, compressed NPZ files used 22.35 MB versus 1,356.79 MB for the same data reserialized in the original pickle format (**98.35% less**). The full PPM cache for all 28,130 training pairs is **431 MB**.
 
-We checked dependency resolution and tested the SLidR backbones and evaluation metrics on CPU. Fresh native builds and end-to-end GPU results remain unverified. Data and weights are not included.
+The CPU checks cover preprocessing, the SLidR backbones and evaluation metrics. They do not establish end-to-end GPU results. Data and weights are not included.
 
 ## Minimal example
 

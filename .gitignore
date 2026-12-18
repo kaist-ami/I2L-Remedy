@@ -1,5 +1,6 @@
 __pycache__/
 *.py[cod]
+preprocessing/pypatchworkpp*.so
 *.pth
 *.pt
 *.ckpt

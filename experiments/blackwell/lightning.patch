@@ -1,0 +1,13 @@
+--- a/pytorch_lightning/utilities/enums.py
++++ b/pytorch_lightning/utilities/enums.py
+@@ -30 +30,4 @@
+-    def __eq__(self, other: Union[str, Enum]) -> bool:
++    def __format__(self, spec: str) -> str:
++        return format(self.value, spec)
++
++    def __eq__(self, other: Union[str, Enum]) -> bool:
+--- a/pytorch_lightning/trainer/optimizers.py
++++ b/pytorch_lightning/trainer/optimizers.py
+@@ -189 +189 @@
+-                elif isinstance(scheduler, optim.lr_scheduler._LRScheduler):
++                elif isinstance(scheduler, optim.lr_scheduler.LRScheduler):

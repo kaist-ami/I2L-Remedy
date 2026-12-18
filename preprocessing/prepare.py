@@ -9,7 +9,6 @@ from tempfile import NamedTemporaryFile
 import numpy as np
 from pyquaternion import Quaternion
 
-
 CAMERAS = ("CAM_FRONT", "CAM_FRONT_RIGHT", "CAM_BACK_RIGHT", "CAM_BACK",
            "CAM_BACK_LEFT", "CAM_FRONT_LEFT")
 PPM = "ppm_v1"
@@ -52,6 +51,8 @@ def cluster_labels(cloud, distance):
     import hdbscan
     import pypatchworkpp
 
+    if Path(pypatchworkpp.__file__).resolve().parent != Path(__file__).resolve().parent:
+        raise RuntimeError("Use preprocessing/build_patchwork.py to build the pinned binding locally")
     params = pypatchworkpp.Parameters()
     params.verbose = False
     ground = pypatchworkpp.patchworkpp(params)
@@ -66,6 +67,7 @@ def cluster_labels(cloud, distance):
     clusterer = hdbscan.HDBSCAN(
         algorithm="best", alpha=1., approx_min_span_tree=True, gen_min_span_tree=False,
         leaf_size=100, metric="euclidean", min_cluster_size=50, min_samples=None,
+        core_dist_n_jobs=1,
     )
     raw = clusterer.fit_predict(cloud[ids, :3].astype(np.float64))
     values, counts = np.unique(raw[raw >= 0], return_counts=True)
@@ -174,7 +176,7 @@ def superpixels(root, camera):
     save(output, lambda f: mask.save(f, format="PNG"))
 
 
-def process_scene(nusc, scene, root, mode):
+def process_scene(nusc, scene, root, mode, first_pair=False):
     sample = nusc.get("sample", scene["first_sample_token"])
     token = sample["data"]["LIDAR_TOP"]
     sweeps = []
@@ -185,6 +187,8 @@ def process_scene(nusc, scene, root, mode):
     for i, key in enumerate(sweeps):
         if not key["is_key_frame"]:
             continue
+        if first_pair and i > 0:
+            break
         if mode != "motion":
             data = nusc.get("sample", key["sample_token"])["data"]
             for name in CAMERAS:
@@ -199,24 +203,51 @@ def process_scene(nusc, scene, root, mode):
         write_pair(path, key, sweeps[span[5]], *annotate(clouds, distances, backward))
 
 
+def select_scenes(scenes, split="train", start=0, stop=None):
+    """Filter in metadata order before applying the half-open work range."""
+    from nuscenes.utils.splits import create_splits_scenes
+
+    splits = create_splits_scenes()
+    names = set(splits["train"])
+    if split == "all":
+        names.update(splits["val"])
+    elif split != "train":
+        raise ValueError(f"Unknown split: {split}")
+    selected = [scene for scene in scenes if scene["name"] in names]
+    if len(selected) != len(names) or {scene["name"] for scene in selected} != names:
+        raise ValueError(f"Expected all {len(names)} {split} scenes exactly once in v1.0-trainval")
+    if stop is None:
+        stop = len(selected)
+    if not 0 <= start < stop <= len(selected):
+        raise ValueError(f"Expected 0 <= start < stop <= {len(selected)} for --split {split}")
+    return selected[start:stop]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, required=True, help="nuScenes data root")
-    parser.add_argument("--start", type=int, default=0, help="first scene index")
-    parser.add_argument("--stop", type=int, help="exclusive last scene index")
+    parser.add_argument("--split", choices=("train", "all"), default="train",
+                        help="700 training scenes (default) or all 850 trainval scenes")
+    parser.add_argument("--start", type=int, default=0, help="first index in the selected split")
+    parser.add_argument("--stop", type=int, help="exclusive end index in the selected split")
     parser.add_argument("--mode", choices=("all", "motion", "slic"), default="all")
+    parser.add_argument("--first-pair", action="store_true",
+                        help="only prepare the first keyframe of the first selected scene")
     args = parser.parse_args()
 
     if args.mode != "slic" and not (args.root / "sweeps/LIDAR_TOP").is_dir():
         parser.error("PPM requires intermediate sweeps/LIDAR_TOP, not just keyframes")
     from nuscenes.nuscenes import NuScenes
     nusc = NuScenes(version="v1.0-trainval", dataroot=str(args.root), verbose=False)
-    stop = len(nusc.scene) if args.stop is None else args.stop
-    if not 0 <= args.start < stop <= len(nusc.scene):
-        parser.error("invalid scene range")
-    for i in range(args.start, stop):
-        print(f"Preparing scene {i} ({nusc.scene[i]['name']})", flush=True)
-        process_scene(nusc, nusc.scene[i], args.root, args.mode)
+    try:
+        scenes = select_scenes(nusc.scene, args.split, args.start, args.stop)
+    except ValueError as error:
+        parser.error(str(error))
+    for i, scene in enumerate(scenes, start=args.start):
+        print(f"Preparing {args.split} scene {i} ({scene['name']})", flush=True)
+        process_scene(nusc, scene, args.root, args.mode, args.first_pair)
+        if args.first_pair:
+            break
 
 
 if __name__ == "__main__":
