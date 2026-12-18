@@ -10,17 +10,11 @@ We improve image-to-LiDAR representation learning by reducing spatial quantizati
 
 ## Getting started
 
-1. [Prepare nuScenes](preprocessing/README.md) with the pinned Patchwork++ build, PPM and SLIC.
+1. [Prepare nuScenes](preprocessing/README.md) with PPM and SLIC.
 2. [Train MinkUNet with MoCo v2](experiments/README.md) using [CUDA 11.1](experiments/README.md#cuda-111) or [CUDA 12.8 for Blackwell](experiments/blackwell/README.md).
 3. [Evaluate the final checkpoints](experiments/README.md#evaluate-on-nuscenes) on nuScenes lidarseg.
 
-[Minimal PyTorch example](example.py) · [Paired-sweep distillation](i2l_remedy.py)
-
-The [PPM cache](preprocessing/README.md#what-is-stored) stores one transform per moving cluster, reducing storage by **98.35%** on 1,449 pairs. The full training cache occupies **431 MB**.
-
-## Paper results
-
-### 3D semantic segmentation on nuScenes
+## Paper results: nuScenes 3D semantic segmentation
 
 | Protocol | Labels | mIoU (%) ↑ |
 | --- | ---: | ---: |
@@ -29,7 +23,7 @@ The [PPM cache](preprocessing/README.md#what-is-stored) stores one transform per
 
 ## Citation
 
-Please cite the [published ACCV 2024 paper](https://doi.org/10.1007/978-981-96-0969-7_2):
+[ACCV 2024](https://doi.org/10.1007/978-981-96-0969-7_2)
 
 ```bibtex
 @inproceedings{jo2025devil,

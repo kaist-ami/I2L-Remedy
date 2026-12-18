@@ -3,11 +3,9 @@
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-
-import numpy as np
-from pyquaternion import Quaternion
 
 CAMERAS = ("CAM_FRONT", "CAM_FRONT_RIGHT", "CAM_BACK_RIGHT", "CAM_BACK",
            "CAM_BACK_LEFT", "CAM_FRONT_LEFT")
@@ -27,7 +25,9 @@ def window(i, size):
 
 
 def world_cloud(nusc, lidar_sweep):
+    import numpy as np
     from nuscenes.utils.data_classes import LidarPointCloud
+    from pyquaternion import Quaternion
 
     pcl_path = os.path.join(nusc.dataroot, lidar_sweep["filename"])
     pc = LidarPointCloud.from_file(pcl_path)
@@ -49,6 +49,7 @@ def world_cloud(nusc, lidar_sweep):
 def cluster_labels(cloud, distance):
     """Label ground (0), ego (1), unassigned (2), and up to 300 clusters."""
     import hdbscan
+    import numpy as np
     import pypatchworkpp
 
     if Path(pypatchworkpp.__file__).resolve().parent != Path(__file__).resolve().parent:
@@ -83,6 +84,7 @@ def cluster_labels(cloud, distance):
 
 def register(parts, key, threshold):
     """Chain the middle sweep toward the keyframe, skipping weak ICP fits."""
+    import numpy as np
     import open3d as o3d
 
     reg = o3d.pipelines.registration
@@ -108,6 +110,9 @@ def register(parts, key, threshold):
 
 def annotate(clouds, distances, backward, moving_threshold=0.5, icp_threshold=0.5):
     """Use all 11 sweeps for motion detection, but save only the consumed pair."""
+    import numpy as np
+    from pyquaternion import Quaternion
+
     key = 10 if backward else 0
     labels = cluster_labels(np.concatenate(clouds), np.concatenate(distances))
     edges = np.cumsum([len(pc) for pc in clouds])
@@ -138,6 +143,8 @@ def annotate(clouds, distances, backward, moving_threshold=0.5, icp_threshold=0.
 
 def write_pair(path, key, sweep, key_labels, sweep_labels, motion):
     """One non-pickle archive per pair; preserve float64 transforms and point order."""
+    import numpy as np
+
     labels = np.concatenate((key_labels, sweep_labels))
     if labels.min() < 0 or labels.max() > 65535:
         raise ValueError("PPM label outside the supported uint16 range")
@@ -161,6 +168,7 @@ def save(path, writer):
 
 
 def superpixels(root, camera):
+    import numpy as np
     from PIL import Image
     from skimage.segmentation import slic
 
@@ -234,6 +242,9 @@ def main():
     parser.add_argument("--first-pair", action="store_true",
                         help="only prepare the first keyframe of the first selected scene")
     args = parser.parse_args()
+
+    if sys.platform == "linux" and args.mode in ("slic", "all"):
+        os.environ.setdefault("NUMPY_MADVISE_HUGEPAGE", "0")
 
     if args.mode != "slic" and not (args.root / "sweeps/LIDAR_TOP").is_dir():
         parser.error("PPM requires intermediate sweeps/LIDAR_TOP, not just keyframes")
