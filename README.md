@@ -13,6 +13,8 @@ Use two Linux x86-64 Conda environments. Run each guide from the repository root
 1. [Prepare nuScenes](preprocessing/README.md) with [i2l-prepare](preprocessing/environment.yml). Build PPM motion caches and SLIC maps from keyframes and intermediate LiDAR sweeps.
 2. [Train and evaluate](experiments/README.md) with [i2l-train](experiments/environment.yml). Run paired-sweep pretraining with MinkUNet and MoCo v2, then linear probing or 1% fine-tuning on nuScenes lidarseg.
 
+**PPM cache size.** We [store each motion transform once per cluster](preprocessing/README.md#what-is-stored) instead of repeating it for every point. For 1,449 nuScenes training pairs, compressed NPZ files used 22.35 MB versus 1,356.79 MB for the same data reserialized in the original pickle format (**98.35% less**). The full PPM cache for all 28,130 training pairs is **431 MB**.
+
 We checked dependency resolution for both environments and tested the SLidR backbones on CPU (forward and backward passes). Fresh native builds and the reported scores remain unverified. Data and weights are not included.
 
 ## Minimal example
