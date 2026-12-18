@@ -6,16 +6,26 @@ Authors: Wonjun Jo, Kwon Byung-Ki, Kim Ji-Yeon, Hawook Jeong, Kyungdon Joo, and 
 
 We improve image-to-LiDAR representation learning by reducing spatial quantization errors and using LiDAR sweeps captured between camera frames.
 
-## Reproduce the experiments
+## nuScenes 3D semantic segmentation · Table 3
+
+The **Ours** row uses a single pretraining checkpoint for two independent downstream runs.
+
+| Protocol | Labels | Paper mIoU (%) |
+| --- | ---: | ---: |
+| Linear probing | 100% | 45.2 |
+| Fine-tuning | 1% | 42.7 |
+
+These are published reference scores, not results measured with this release.
 
 Use two Linux x86-64 Conda environments. Run each guide from the repository root **including its native build step**:
 
 1. [Prepare nuScenes](preprocessing/README.md) with [i2l-prepare](preprocessing/environment.yml). Build PPM motion caches and SLIC maps from keyframes and intermediate LiDAR sweeps.
-2. [Train and evaluate](experiments/README.md) with [i2l-train](experiments/environment.yml). Run paired-sweep pretraining with MinkUNet and MoCo v2, then linear probing or 1% fine-tuning on nuScenes lidarseg.
+2. [Train](experiments/README.md#run) with [i2l-train](experiments/environment.yml). Pretrain MinkUNet with MoCo v2, then fit the linear probe and fine-tune a separate copy of the encoder.
+3. [Evaluate the final checkpoints](experiments/README.md#evaluate-table-3) on nuScenes lidarseg. The [evaluation script](experiments/evaluate.py) reports validation mIoU and the difference from Table 3 in percentage points.
 
 **PPM cache size.** We [store each motion transform once per cluster](preprocessing/README.md#what-is-stored) instead of repeating it for every point. For 1,449 nuScenes training pairs, compressed NPZ files used 22.35 MB versus 1,356.79 MB for the same data reserialized in the original pickle format (**98.35% less**). The full PPM cache for all 28,130 training pairs is **431 MB**.
 
-We checked dependency resolution for both environments and tested the SLidR backbones on CPU (forward and backward passes). Fresh native builds and the reported scores remain unverified. Data and weights are not included.
+We checked dependency resolution and tested the SLidR backbones and evaluation metrics on CPU. Fresh native builds and end-to-end GPU results remain unverified. Data and weights are not included.
 
 ## Minimal example
 

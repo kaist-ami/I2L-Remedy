@@ -1,4 +1,4 @@
-"""Small CPU checks for the cache, paired batching, pooling and SLidR loss."""
+"""Small CPU checks for paired-sweep training and Table 3 evaluation."""
 
 import argparse
 import pickle
@@ -8,8 +8,8 @@ from types import SimpleNamespace
 
 import numpy as np
 import torch
-
 from dataloader_nuscenes_ours import minkunet_collate_pair_fn
+from evaluate import point_confusion, protocol, summarize
 from pairing import correct_motion, load_pair
 from pooling import pool_pairs
 from run import add_slidr, read_config
@@ -65,6 +65,34 @@ def check_backbones(config):
     print("Passed: sparse encoder and MoCo decoder CPU forward/backward")
 
 
+def check_evaluation(configs):
+    for stage in ("linear", "finetune"):
+        assert protocol(configs[stage]) == stage
+    for config in (configs["pretrain"], dict(configs["linear"], smoke=True),
+                   dict(configs["finetune"], dataset_skip_step=1)):
+        try:
+            protocol(config)
+        except ValueError:
+            continue
+        raise AssertionError("Accepted an incompatible checkpoint")
+
+    # Two frames, one repeated voxel, one ignored label and one 2 -> 3 error.
+    predicted = [1, 2, 3, *range(3, 17)]
+    logits = torch.zeros(len(predicted), 17)
+    logits[:, 0] = 2
+    logits[torch.arange(len(predicted)), predicted] = 1
+    batch = {
+        "len_batch": [2, 15],
+        "inverse_indexes": [torch.tensor([1, 0, 0, 1], dtype=torch.int32), torch.arange(15)],
+        "evaluation_labels": [torch.tensor([0, 1, 1, 2]), torch.arange(2, 17)],
+    }
+    hist = point_confusion(logits, batch)
+    assert hist.sum() == 19 and hist[1, 1] == 2 and hist[2, 3] == 1
+    result = summarize(hist, "linear")
+    assert result["val_miou_percent"] == 93.75 and result["difference_pp"] == 48.55
+    print("Passed: Table 3 recipes, raw-point validation and mIoU reduction")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--slidr", type=Path, required=True)
@@ -110,6 +138,7 @@ def main():
                 )
             )
         assert configs["linear"]["freeze_layers"] and not configs["finetune"]["freeze_layers"]
+        check_evaluation(configs)
         config = configs["pretrain"]
         if args.backbones:
             check_backbones(config)

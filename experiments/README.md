@@ -36,9 +36,11 @@ python experiments/run.py pretrain --slidr ../SLidR --root /data/nuscenes \
   --output runs/smoke --gpus 1 --batch-size 1 --workers 0 --smoke
 ```
 
-`check.py` uses synthetic data on CPU. Its default mode needs only PyTorch, NumPy, PyYAML, pyquaternion and the SLidR checkout. It tests cache loading, motion transforms, batch offsets, superpixel pooling and backpropagation through InfoNCE. Add `--backbones` with the training stack and MoCo weights to check finite, nonzero gradients through the real sparse encoder and image decoder. Neither CPU check needs nuScenes. `--smoke` instead runs one real training and validation batch on CUDA and does not save a checkpoint.
+`check.py` uses synthetic data on CPU. Its default mode needs only PyTorch, NumPy, PyYAML, pyquaternion and the SLidR checkout. It tests cache loading, motion transforms, batch offsets, superpixel pooling, InfoNCE backward and point-level mIoU. Add `--backbones` with the training stack and MoCo weights to check finite, nonzero gradients through the real sparse encoder and image decoder. Neither CPU check needs nuScenes. `--smoke` instead runs one real training and validation batch on CUDA and does not save a checkpoint.
 
 ## Run
+
+Both Table 3 experiments start from the same pretrained model. Do not initialize fine-tuning from the linear probe.
 
 ```bash
 python experiments/run.py pretrain --slidr ../SLidR --root /data/nuscenes \
@@ -49,7 +51,7 @@ python experiments/run.py finetune --slidr ../SLidR --root /data/nuscenes \
   --weights runs/pretrain/model.pt --output runs/finetune
 ```
 
-The last two commands are independent. Both evaluate nuScenes validation mIoU every epoch on one GPU, ignoring class 0, and save the final model. Each stage writes a resolved `config.yaml` and `model.pt` to its output directory. Pretraining also saves `<epoch>_model.pt` every ten epochs. Use a new output directory per run. Checkpoints contain weights and configuration, not optimizer state for resuming training.
+Each downstream run evaluates nuScenes validation mIoU every epoch on one GPU and saves the final model. Each stage writes a resolved `config.yaml` and `model.pt` to its output directory. Pretraining also saves `<epoch>_model.pt` every ten epochs. Use a new output directory per run. Checkpoints contain weights and configuration, not optimizer state for resuming training.
 
 | Stage | Default settings |
 | --- | --- |
@@ -57,7 +59,24 @@ The last two commands are independent. Both evaluate nuScenes validation mIoU ev
 | [Linear](configs/linear.yaml) | Frozen trunk; 50 epochs, learning rate 0.05, full training split. |
 | [Fine-tune](configs/finetune.yaml) | Every 100th training scene (1% protocol); 100 epochs, learning rates 0.02 for trunk and 2.0 for head. |
 
-Override hardware with `CUDA_VISIBLE_DEVICES`, `--gpus`, `--workers` and `--batch-size`. The global batch must be divisible by the GPU count. Negatives are local to each GPU; changing the per-device batch changes training. `--epochs` overrides the schedule duration. Use `--cfg` for a complete replacement stage YAML.
+For two GPUs, append `--gpus 2 --batch-size 16 --workers 8` to the pretraining command. This keeps the global batch at 16 but changes the per-device batch from 4 to 8. Negatives are local to each GPU, so this is not identical to the four-GPU setup.
+
+Override hardware with `CUDA_VISIBLE_DEVICES`, `--gpus`, `--workers` and `--batch-size`. The global batch must be divisible by the GPU count. `--epochs` overrides the schedule duration. Use `--cfg` for a complete replacement stage YAML.
+
+## Evaluate Table 3
+
+To re-evaluate without training, use the final **downstream** checkpoints in the training environment. Only the nuScenes validation LiDAR keyframes, metadata and lidarseg labels are needed at this step. Use one GPU and trusted checkpoints only.
+
+```bash
+python experiments/evaluate.py --slidr ../SLidR --root /data/nuscenes \
+  --weights runs/linear/model.pt --output runs/linear/metrics.json
+python experiments/evaluate.py --slidr ../SLidR --root /data/nuscenes \
+  --weights runs/finetune/model.pt --output runs/finetune/metrics.json
+```
+
+[evaluate.py](evaluate.py) identifies the protocol from the saved configuration, checks the schedule and label fraction, and loads the entire segmentation model strictly. It maps voxel predictions back to raw points, suppresses class 0 as in training validation, and pools the confusion matrices across all 6,019 validation keyframes before averaging IoU over the 16 scored classes.
+
+Compare the final epoch, not the best validation epoch. The paper's **Ours** row reports 45.2% mIoU for 100% linear probing and 42.7% for 1% fine-tuning. `difference_pp` is the measured score minus that reference, in percentage points. Omit `--output` to print the results without writing a file.
 
 ## What this version implements
 
