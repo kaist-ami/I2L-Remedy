@@ -184,7 +184,7 @@ def superpixels(root, camera):
     save(output, lambda f: mask.save(f, format="PNG"))
 
 
-def process_scene(nusc, scene, root, mode, first_pair=False):
+def scene_sweeps(nusc, scene):
     sample = nusc.get("sample", scene["first_sample_token"])
     token = sample["data"]["LIDAR_TOP"]
     sweeps = []
@@ -192,6 +192,11 @@ def process_scene(nusc, scene, root, mode, first_pair=False):
         item = nusc.get("sample_data", token)
         sweeps.append(item)
         token = item["next"]
+    return sweeps
+
+
+def process_scene(nusc, scene, root, mode, first_pair=False):
+    sweeps = scene_sweeps(nusc, scene)
     for i, key in enumerate(sweeps):
         if not key["is_key_frame"]:
             continue

@@ -1,5 +1,6 @@
 """Verify cached PPM labels and corrected point coordinates."""
 
+import argparse
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -39,8 +40,46 @@ def compare(root, moving, size=32000):
     np.testing.assert_allclose(correct_motion(points, sa), expected, rtol=1e-6, atol=1e-6)
 
 
+def check_train(root):
+    from nuscenes.nuscenes import NuScenes
+
+    nusc = NuScenes(version="v1.0-trainval", dataroot=str(root), verbose=False)
+    masks = root / "superpixels/superpixels_slic"
+    pairs = 0
+    for scene in prepare.select_scenes(nusc.scene):
+        sweeps = prepare.scene_sweeps(nusc, scene)
+        for i, key in enumerate(sweeps):
+            if not key["is_key_frame"]:
+                continue
+            span, _ = prepare.window(i, len(sweeps))
+            sweep, a, b = load_pair(root, key)
+            expected = sweeps[span[5]]
+            if any(sweep[k] != expected[k] for k in ("token", "filename")):
+                raise ValueError(f"Wrong sweep for {key['token']}")
+            for scan, labels in ((key, a["labels"]), (expected, b["labels"])):
+                # Five float32 values per nuScenes return.
+                if (root / scan["filename"]).stat().st_size != 20 * len(labels):
+                    raise ValueError(f"Point count mismatch: {scan['filename']}")
+            if not np.allclose(np.linalg.norm(b["motion"][:, 1:5], axis=1), 1):
+                raise ValueError(f"Invalid rotation for {key['token']}")
+            data = nusc.get("sample", key["sample_token"])["data"]
+            for camera in prepare.CAMERAS:
+                mask = masks / (data[camera] + ".png")
+                if not mask.stat().st_size:
+                    raise ValueError(f"Empty SLIC mask: {mask}")
+            pairs += 1
+    if pairs != 28130:
+        raise ValueError(f"Expected 28,130 training pairs, found {pairs}")
+    print(f"Checked {pairs:,} PPM pairs and {pairs * len(prepare.CAMERAS):,} SLIC files")
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, help="Also check all prepared training pairs")
+    args = parser.parse_args()
     with TemporaryDirectory() as tmp:
         for count in (0, 10, 30):
             compare(Path(tmp), count)
     print("Passed: PPM labels and point coordinates")
+    if args.root:
+        check_train(args.root)

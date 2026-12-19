@@ -11,6 +11,7 @@ export DATA=/data/nuscenes
 export OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1
 python preprocessing/prepare.py --root "$DATA" --first-pair
 python preprocessing/prepare.py --root "$DATA"
+python preprocessing/check_cache.py --root "$DATA"  # optional full cache check
 ```
 
 | Output for 700 training scenes | Files |

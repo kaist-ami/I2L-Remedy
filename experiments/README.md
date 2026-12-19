@@ -30,7 +30,7 @@ Use the same Bash session. For a one-batch check, add `--smoke` and choose a sep
 
 [Pretraining](configs/pretrain.yaml) runs for 50 epochs on 600 scenes with 100 verification scenes. The default is four GPUs. On 1, 2 or 4 GPUs, a global batch of 16 uses the same four independent InfoNCE groups of four pairs. With one GPU, all 16 pairs must fit in memory.
 
-Each keyframe pairs with a sweep five frames away. PPM uses a one-sided 11-sweep window, not the centered window in the supplement. Motion correction applies only to image projection.
+Each keyframe pairs with a sweep five frames away. The training code places the keyframe at one end of the 11-scan PPM window, not the center as in the supplement. A cluster is moving if its centroid spans more than 0.5 m along either horizontal axis. Only image projection uses the correction.
 
 ## Segmentation
 

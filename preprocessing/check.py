@@ -57,6 +57,7 @@ def main():
     check_splits()
     for i in (0, 9, 10, 23):
         span, backward = prepare.window(i, 24)
+        assert len(span) == 11 and 0 <= span[0] <= span[-1] < 24
         assert span[10 if backward else 0] == i and abs(span[5] - i) == 5
     rng = np.random.default_rng(7)
     cloud = rng.uniform(-10, 10, size=(3000, 4))
