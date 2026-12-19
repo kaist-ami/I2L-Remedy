@@ -1,35 +1,33 @@
 """CPU checks for paired-sweep training and nuScenes segmentation."""
 
 import argparse
-import pickle
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import numpy as np
 import torch
-from dataloader_nuscenes_ours import FourGroupSampler, minkunet_collate_pair_fn
 from evaluate import point_confusions, protocol, summarize
+from paired_data import FourGroupSampler, PairedScans, Scan, collate
 from pairing import correct_motion, load_pair
-from pooling import pool_groups, pool_pairs
-from run import add_slidr, read_config
+from pooling import pool_groups
+from run import SLIDR, add_slidr, load_checkpoint, load_encoder, read_config
 
 
 def example():
     def scan():
-        return (
-            torch.tensor([[0, 2, 3, 4], [0, 1, 0, 0]], dtype=torch.int),
-            torch.tensor([[0.5], [0.2]]),
-            torch.zeros(1, 3, 1, 3),
-            torch.tensor([0, 1, 0]),
-            np.array([[0, 0, 0], [0, 0, 1], [0, 0, 2]]),
-            torch.tensor([0, 1]),
-            torch.tensor([[[0, 0, 1]]], dtype=torch.uint8),
-            np.array([3, 1004, 1]),
-            np.array([3, 1004]),
+        return Scan(
+            coords=torch.tensor([[0, 2, 3, 4], [0, 1, 0, 0]], dtype=torch.int),
+            features=torch.tensor([[0.5], [0.2]]),
+            images=torch.zeros(1, 3, 1, 3),
+            masks=torch.tensor([[[0, 0, 1]]], dtype=torch.uint8),
+            points=torch.tensor([0, 1, 0]),
+            pixels=torch.tensor([[0, 0, 0], [0, 0, 1], [0, 0, 2]]),
+            labels=torch.tensor([3, 1004, 1]),
         )
 
-    return scan() + tuple([value] for value in scan())
+    return scan(), scan()
 
 
 def check_groups(config, criterion):
@@ -54,11 +52,11 @@ def check_groups(config, criterion):
         images = torch.randn(count, 2, 3, 1, 3, requires_grad=True)
         samples = [example() for _ in range(count)]
         for sample in samples[::4]:
-            sample[7][2] = 0  # Unequal numbers of visible regions per group.
+            sample[0].labels[2] = 0  # Unequal numbers of visible regions per group.
         for devices in (4, 2, 1):
             losses = []
             for rank in range(devices):
-                batch = minkunet_collate_pair_fn(samples[rank::devices])
+                batch = collate(samples[rank::devices])
                 p = points[rank::devices].reshape(-1, 3)
                 im = images[rank::devices].reshape(-1, 3, 1, 3)
                 groups = pool_groups(batch, p, im, config, 4 // devices)
@@ -81,7 +79,7 @@ def check_backbones(config):
     config = dict(config, num_gpus=1, batch_size=2, contrastive_groups=1, pairs_per_group=2, smoke=True)
     model, _ = pretrain(config)
     model.log = lambda *args, **kwargs: None  # no Lightning trainer in this test
-    batch = minkunet_collate_pair_fn([example(), example()])
+    batch = collate([example(), example()])
     # Use varied voxels so sparse BatchNorm has enough support at every scale.
     count = 2048
     rng = np.random.default_rng(7)
@@ -107,14 +105,13 @@ def check_backbones(config):
 
 
 def check_data(config, root):
-    from dataloader_nuscenes_ours import NuScenesMatchDataset
-    from transforms_ours import make_transforms_asymmetrical_val
+    from nuscenes.nuscenes import NuScenes
 
-    config = dict(config, root=str(root.resolve()))
-    data = NuScenesMatchDataset("train", config, mixed_transforms=make_transforms_asymmetrical_val(config))
+    nusc = NuScenes(version="v1.0-trainval", dataroot=str(root.resolve()), verbose=False)
+    data = PairedScans(nusc, "train", config)
     if len(data) != 28130:
         raise ValueError(f"Expected 28,130 training keyframes; got {len(data)}")
-    batch = minkunet_collate_pair_fn([data[0]])
+    batch = collate([data[0]])
     points = batch["pairing_points"].long()
     cameras, y, x = batch["pairing_images"].long().T
     n, _, h, w = batch["input_I"].shape
@@ -125,6 +122,24 @@ def check_data(config, root):
     assert 0 <= cameras.min() and cameras.max() < n
     assert 0 <= y.min() and y.max() < h and 0 <= x.min() and x.max() < w
     print("Passed: first real keyframe/sweep pair, PPM, SLIC, voxelization and projections")
+
+
+def check_transfer(configs, path):
+    model = torch.nn.Module()
+    model.trunk = torch.nn.Linear(3, 4)
+    model.final = torch.nn.Linear(4, 17)
+    head = model.final.weight.clone()
+    state = {k: torch.ones_like(v) for k, v in model.state_dict().items()}
+    state["final.weight"] = torch.zeros(64, 4)
+    torch.save({"model_points": state, "config": configs["pretrain"]}, path)
+    load_encoder(model, load_checkpoint(path), configs["linear"])
+    assert torch.all(model.trunk.weight == 1) and torch.equal(model.final.weight, head)
+    del state["trunk.bias"]
+    try:
+        load_encoder(model, {"model_points": state}, configs["linear"])
+    except RuntimeError:
+        return
+    raise AssertionError("Accepted an incomplete point encoder")
 
 
 def check_evaluation(configs):
@@ -171,7 +186,7 @@ def check_evaluation(configs):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--slidr", type=Path, required=True)
+    parser.add_argument("--slidr", type=Path, default=SLIDR)
     parser.add_argument("--root", type=Path, help="also load the first prepared train pair on CPU")
     parser.add_argument("--backbones", action="store_true",
                         help="also run the real CPU backbones; needs the training stack and MoCo")
@@ -185,14 +200,15 @@ def main():
         root = Path(temp)
         key = {"token": "key", "filename": "samples/LIDAR_TOP/key.pcd.bin"}
         sweep = {"token": "sweep", "filename": "sweeps/LIDAR_TOP/sweep.pcd.bin"}
-        motion = {"q": [None, [0, 0, 0, 1]], "t": [None, [1, 2, 3]], "labels": np.array([0, 1004])}
-        for directory, data in (
-            ("chunk_tokens_0_5_10sweeps_v2", [key, sweep]),
-            ("chunk_labels_0_5_compressed_10sweeps_v2", [[{"labels": np.array([0])}, motion], True]),
-        ):
-            (root / directory).mkdir()
-            with (root / directory / "key.pkl").open("wb") as f:
-                pickle.dump(data, f)
+        cache = root / "ppm_v1"
+        cache.mkdir()
+        meta = json.dumps(["key", sweep, 1]).encode()
+        np.savez_compressed(
+            cache / "key.npz",
+            meta=np.frombuffer(meta, dtype=np.uint8),
+            labels=np.array([0, 0, 1004], dtype=np.uint16),
+            motion=np.array([[1004, 0, 0, 0, 1, 1, 2, 3]], dtype=np.float64),
+        )
         frame, _, annotations = load_pair(root, key)
         assert frame == sweep
         points = np.array([[1.0, 2.0], [0.0, 3.0], [0.0, 0.0], [0.0, 0.5]])
@@ -215,6 +231,7 @@ def main():
                 )
             )
         assert configs["linear"]["freeze_layers"] and not configs["finetune"]["freeze_layers"]
+        check_transfer(configs, root / "encoder.pt")
         check_evaluation(configs)
         config = configs["pretrain"]
         check_groups(config, NCELoss(config["NCE_temperature"]))
@@ -222,13 +239,13 @@ def main():
             check_data(config, args.root)
         if args.backbones:
             check_backbones(config)
-    batch = minkunet_collate_pair_fn([example(), example()])
+    batch = collate([example(), example()])
     assert batch["sinput_C"][:, 0].tolist() == [0, 0, 1, 1, 2, 2, 3, 3]
     assert batch["pairing_images"][:, 0].tolist() == [0] * 3 + [1] * 3 + [2] * 3 + [3] * 3
     assert batch["pairing_points"].tolist() == [0, 1, 0, 2, 3, 2, 4, 5, 4, 6, 7, 6]
     points = torch.arange(1.0, 17.0).view(8, 2).requires_grad_()
     pixels = torch.arange(1.0, 25.0).view(4, 2, 1, 3).requires_grad_()
-    k, q = pool_pairs(batch, points, pixels, config)
+    k, q = next(pool_groups(batch, points, pixels, config, 1))
     # The third correspondence is ego and must not create a second pair per image.
     assert k.shape == q.shape == (4, 2)
     assert torch.allclose(k, points.reshape(4, 2, 2).mean(1), atol=1e-5)

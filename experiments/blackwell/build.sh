@@ -19,6 +19,17 @@ assert torch.__version__ == "2.8.0+cu128" and torchvision.__version__ == "0.23.0
 python -m pip check
 mkdir -p runs
 mkdir "$out"
+
+# A minimal NVCC install can use the CUDA headers shipped with PyTorch.
+nvidia="$CONDA_PREFIX/lib/python3.11/site-packages/nvidia"
+for component in curand cusparse cublas cusolver; do
+    export CPATH="$nvidia/$component/include${CPATH:+:$CPATH}"
+done
+if [[ ! -f "$CUDA_HOME/lib64/libcusparse.so" && ! -f "$CUDA_HOME/lib/libcusparse.so" ]]; then
+    ln -s "$nvidia/cusparse/lib/libcusparse.so.12" "$out/libcusparse.so"
+    export LIBRARY_PATH="$out${LIBRARY_PATH:+:$LIBRARY_PATH}"
+fi
+
 git clone --depth 1 --branch v0.5.4 https://github.com/NVIDIA/MinkowskiEngine.git "$out/engine"
 test "$(git -C "$out/engine" rev-parse HEAD)" = 9f81ae66b33b883cd08ee4f64d08cf633608b118
 git -C "$out/engine" apply --unidiff-zero "$recipe/cuda.patch"

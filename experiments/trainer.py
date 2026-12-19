@@ -20,7 +20,6 @@ class LightningPretrain(pl.LightningModule):
         self._config = config
 
         self.num_epochs = config["num_epochs"]
-        self.epoch = 0
         self.criterion = NCELoss(temperature=config["NCE_temperature"])
         self.working_dir = config["working_dir"]
 
@@ -71,21 +70,20 @@ class LightningPretrain(pl.LightningModule):
     def training_epoch_end(self, outputs):
         if self._config["smoke"]:
             return
-        self.epoch = self.current_epoch + 1
-        if self.epoch % 10 == 0:
-            self.save(f"{self.epoch}_model.pt")
-        if self.epoch == self.num_epochs:
-            self.save()
+        epoch = self.current_epoch + 1
+        if epoch == self.num_epochs:
+            self.save(epoch, "model.pt")
+        elif epoch % 10 == 0:
+            self.save(epoch, f"{epoch}_model.pt")
 
     @rank_zero_only
-    def save(self, name="model.pt"):
+    def save(self, epoch, name):
         path = os.path.join(self.working_dir, name)
-        torch.save(
-            {
-                "model_points": self.model_points.state_dict(),
-                "model_images": self.model_images.state_dict(),
-                "epoch": self.epoch,
-                "config": self._config,
-            },
-            path,
-        )
+        state = {
+            "model_points": self.model_points.state_dict(),
+            "model_images": self.model_images.state_dict(),
+            "epoch": epoch,
+            "config": self._config,
+        }
+        torch.save(state, path + ".tmp")
+        os.replace(path + ".tmp", path)

@@ -1,12 +1,11 @@
 """Build the standalone Python binding from the pinned Patchwork++ source."""
 import argparse
 import os
-from pathlib import Path
 import subprocess
 import sysconfig
+from pathlib import Path
 
 import pybind11
-
 
 REVISION = "12c08f7d37bf828fb451a735879cb22e3e9f112d"
 EIGEN_REVISION = "dde02fceedfc1ba09d4d4f71a2b5dafcfcb85491"

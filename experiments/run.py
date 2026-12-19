@@ -3,11 +3,13 @@
 """Launch the research training path with an unmodified SLidR checkout."""
 
 import argparse
+import inspect
 import os
 import subprocess
 import sys
 from pathlib import Path
 
+SLIDR = Path(__file__).resolve().parents[1] / "third_party/SLidR"
 SLIDR_COMMIT = "7e47b91fd52f5b473650baeff7725b87a6f4f2c1"
 
 
@@ -39,8 +41,12 @@ def read_config(args):
         cfg.update(contrastive_groups=groups, pairs_per_group=cfg["batch_size"] // groups)
         if cfg["model_points"] != "minkunet" or cfg["image_weights"] != "moco_v2":
             raise ValueError("This recipe uses MinkUNet and MoCo v2")
-        if "ResizedCrop" not in (cfg["transforms_mixed"] or []):
-            raise ValueError("ResizedCrop is required for pixel/superpixel matching")
+        if cfg["training"] != "parametrize":
+            raise ValueError("Pretraining uses the SLidR 600/100 scene split")
+        transforms = cfg["transforms_mixed"]
+        order = ["DropCuboids", "ResizedCrop", "FlipHorizontal"]
+        if not transforms or "ResizedCrop" not in transforms or transforms != [t for t in order if t in transforms]:
+            raise ValueError(f"Expected transforms in order: {order}, including ResizedCrop")
     elif cfg["freeze_layers"] != (args.stage == "linear"):
         raise ValueError("The selected config does not match the downstream stage")
     cfg.update(root=str(args.root.resolve()), working_dir=str(args.output.resolve()), datetime="")
@@ -55,9 +61,9 @@ def add_slidr(path):
 
 
 def pretrain(config):
-    from lightning_datamodule_ours import PretrainDataModule
-    from lightning_trainer_ours import LightningPretrain
+    from datamodule import PretrainDataModule
     from pretrain.model_builder import make_model
+    from trainer import LightningPretrain
 
     # Upstream resolves this location relative to the launch directory.
     if not Path("weights/moco_v2.pt").is_file():
@@ -70,6 +76,28 @@ def pretrain(config):
         model_points = ME.MinkowskiSyncBatchNorm.convert_sync_batchnorm(model_points)
         model_images = nn.SyncBatchNorm.convert_sync_batchnorm(model_images)
     return LightningPretrain(model_points, model_images, config), PretrainDataModule(config)
+
+
+def load_checkpoint(path):
+    import torch
+
+    # PyTorch 1.8 predates weights_only. Use trusted local checkpoints only.
+    opts = {"weights_only": True} if "weights_only" in inspect.signature(torch.load).parameters else {}
+    return torch.load(path, map_location="cpu", **opts)
+
+
+def load_encoder(model, checkpoint, config):
+    """Transfer the whole point encoder, keeping only the new classifier."""
+    source = checkpoint.get("config")
+    if source is not None:
+        if source.get("smoke") or source.get("training") != "parametrize":
+            raise ValueError("Expected a pretraining checkpoint")
+        for key in ("voxel_size", "cylindrical_coordinates"):
+            if source[key] != config[key]:
+                raise ValueError(f"Pretraining and segmentation differ in {key}")
+    encoder = {k: v for k, v in checkpoint["model_points"].items() if not k.startswith("final.")}
+    head = {k: v for k, v in model.state_dict().items() if k.startswith("final.")}
+    model.load_state_dict({**encoder, **head}, strict=True)
 
 
 def downstream(config, weights):
@@ -103,16 +131,21 @@ def downstream(config, weights):
             self.val_losses.clear()
             print(f"Epoch {self.current_epoch + 1}: val mIoU {100 * miou:.3f}")
             if not config["smoke"] and self.current_epoch + 1 == self._config["num_epochs"]:
-                self.save()
+                path = Path(self.working_dir) / "model.pt"
+                state = {"model_points": self.model.state_dict(), "config": config,
+                         "epoch": self.current_epoch + 1}
+                torch.save(state, path.with_suffix(".tmp"))
+                path.with_suffix(".tmp").replace(path)
 
-    model = make_model(config, str(weights))
+    model = make_model(config)
+    load_encoder(model, load_checkpoint(weights), config)
     return Segmentation(model, config), SegData(config)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=["pretrain", "linear", "finetune"])
-    parser.add_argument("--slidr", type=Path, required=True, help="Pinned upstream checkout")
+    parser.add_argument("--slidr", type=Path, default=SLIDR, help="Pinned upstream checkout")
     parser.add_argument("--root", type=Path, required=True, help="nuScenes root with v1.0-trainval/")
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cfg", type=Path, help="Complete stage YAML instead of the included recipe")

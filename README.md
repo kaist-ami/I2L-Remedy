@@ -10,9 +10,17 @@ We improve image-to-LiDAR representation learning by reducing spatial quantizati
 
 ## Getting started
 
-1. [Prepare nuScenes](preprocessing/README.md) with PPM and SLIC.
-2. [Train MinkUNet with MoCo v2 on 1, 2, or 4 GPUs](experiments/README.md#run) using [CUDA 11.1](experiments/README.md#cuda-111) or [CUDA 12.8 for Blackwell](experiments/blackwell/README.md).
-3. [Evaluate the final checkpoints](experiments/README.md#evaluate-on-nuscenes) on nuScenes lidarseg.
+Use Linux, Conda and [nuScenes v1.0-trainval](https://www.nuscenes.org/nuscenes) with LiDAR sweeps and lidarseg.
+
+```bash
+git clone https://github.com/kaist-ami/I2L-Remedy.git
+cd I2L-Remedy
+bash setup.sh prepare
+```
+
+1. [Prepare the PPM and SLIC caches](preprocessing/README.md).
+2. [Install the training environment](experiments/README.md#setup) for CUDA 11.1 or [Blackwell / CUDA 12.8](experiments/blackwell/README.md).
+3. [Pretrain on 1, 2 or 4 GPUs](experiments/README.md#pretrain), then [train and evaluate the segmentation heads](experiments/README.md#segmentation).
 
 ## Paper results: nuScenes 3D semantic segmentation
 

@@ -1,11 +1,10 @@
 """Evaluate a final nuScenes segmentation checkpoint without retraining."""
 
 import argparse
-import inspect
 import json
 from pathlib import Path
 
-from run import add_slidr
+from run import SLIDR, add_slidr, load_checkpoint
 
 
 def protocol(config, epoch=None):
@@ -70,9 +69,7 @@ def evaluate(args):
     from nuscenes.nuscenes import NuScenes
     from tqdm import tqdm
 
-    # PyTorch 1.8 predates weights_only. Load only trusted local training outputs.
-    opts = {"weights_only": True} if "weights_only" in inspect.signature(torch.load).parameters else {}
-    ckpt = torch.load(args.weights, map_location="cpu", **opts)
+    ckpt = load_checkpoint(args.weights)
     config = ckpt["config"]
     epoch = ckpt.get("epoch")
     stage = protocol(config, epoch)
@@ -99,7 +96,7 @@ def evaluate(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--slidr", type=Path, required=True, help="Pinned SLidR checkout")
+    parser.add_argument("--slidr", type=Path, default=SLIDR, help="Pinned SLidR checkout")
     parser.add_argument("--root", type=Path, required=True, help="nuScenes v1.0-trainval root")
     parser.add_argument("--weights", type=Path, required=True, help="Final linear or finetune model.pt")
     parser.add_argument("--workers", type=int, default=4)

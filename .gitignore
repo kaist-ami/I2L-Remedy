@@ -12,3 +12,4 @@ data/
 weights/
 runs/
 lightning_logs/
+/third_party/
