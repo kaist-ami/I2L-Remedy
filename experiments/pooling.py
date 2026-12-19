@@ -6,6 +6,10 @@ import torch
 
 
 def pool_pairs(batch, output_points, output_images, config):
+    return next(pool_groups(batch, output_points, output_images, config, 1))
+
+
+def pool_groups(batch, output_points, output_images, config, groups):
     """Pool point/pixel features with no second normalization after averaging."""
     superpixels = batch["superpixels"]
     # SLIC targets a segment count, but some images can exceed it.
@@ -67,10 +71,15 @@ def pool_pairs(batch, output_points, output_images, config):
     q = one_hot_I @ output_images.permute(0, 2, 3, 1).flatten(0, 2)
     q = q / (torch.sparse.sum(one_hot_I, 1).to_dense()[:, None] + 1e-6)
 
-    mask = torch.where(k[:, 0] != 0)
-    k = k[mask]
-    q = q[mask]
-
-    if not len(k):
-        raise ValueError("No visible point / superpixel pairs after masking")
-    return k, q
+    # Interleave complete pairs by sampler rank before filtering empty regions.
+    pairs = batch["pair_count"]
+    if not pairs or pairs % groups or len(output_images) % pairs:
+        raise ValueError("Expected equally sized groups of complete pairs")
+    k = k.view(pairs, -1, k.shape[-1])
+    q = q.view(pairs, -1, q.shape[-1])
+    for lane in range(groups):
+        keys, queries = k[lane::groups], q[lane::groups]
+        visible = torch.where(keys[:, :, 0] != 0)
+        if not len(visible[0]):
+            raise ValueError("No visible point / superpixel pairs in group")
+        yield keys[visible], queries[visible]

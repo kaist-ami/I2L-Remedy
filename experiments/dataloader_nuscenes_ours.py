@@ -7,9 +7,9 @@ import os
 
 import numpy as np
 import torch
-from torch.utils.data import Dataset
-
 from pairing import correct_motion, load_pair
+from torch.utils.data import Dataset
+from torch.utils.data.distributed import DistributedSampler
 
 CUSTOM_SPLIT = [
     "scene-0008",
@@ -115,6 +115,23 @@ CUSTOM_SPLIT = [
 ]
 
 
+class FourGroupSampler(DistributedSampler):
+    """Pad to four logical ranks before striding by physical device."""
+
+    def __init__(self, dataset, devices, shuffle, rank=None):
+        if devices not in (1, 2, 4):
+            raise ValueError("Four groups require 1, 2 or 4 GPUs")
+        super().__init__(
+            dataset,
+            num_replicas=devices,
+            rank=0 if devices == 1 else rank,
+            shuffle=shuffle,
+            seed=int(os.getenv("PL_GLOBAL_SEED", "0")),
+        )
+        self.total_size = 4 * ((len(dataset) + 3) // 4)
+        self.num_samples = self.total_size // devices
+
+
 def minkunet_collate_pair_fn(list_data):
     """Interleave each keyframe with its sweeps and collate each field once."""
     nsweeps = len(list_data[0][9])
@@ -147,7 +164,7 @@ def minkunet_collate_pair_fn(list_data):
             parts["is_syncs"].append(torch.full((len(pair_labels),), float(i == 0)))
             spans.append((batch_id * (nsweeps + 1) + i, i == 0, len(coords), len(points)))
 
-    batch = {}
+    batch = {"pair_count": len(list_data)}
     for name, chunks in parts.items():
         batch[name] = torch.cat(chunks)
         if name == "superpixels":

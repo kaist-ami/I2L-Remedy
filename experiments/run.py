@@ -33,6 +33,10 @@ def read_config(args):
     if cfg["cylindrical_coordinates"] or cfg["dataset"] != "nuscenes":
         raise ValueError("This recipe is for Cartesian nuScenes experiments")
     if args.stage == "pretrain":
+        # Preserve the original rank-local contrastive batches on fewer devices.
+        gpus = cfg["num_gpus"]
+        groups = 4 if cfg["batch_size"] == 16 and gpus in (1, 2, 4) else gpus
+        cfg.update(contrastive_groups=groups, pairs_per_group=cfg["batch_size"] // groups)
         if cfg["model_points"] != "minkunet" or cfg["image_weights"] != "moco_v2":
             raise ValueError("This recipe uses MinkUNet and MoCo v2")
         if "ResizedCrop" not in (cfg["transforms_mixed"] or []):
@@ -51,10 +55,9 @@ def add_slidr(path):
 
 
 def pretrain(config):
-    from pretrain.model_builder import make_model
-
     from lightning_datamodule_ours import PretrainDataModule
     from lightning_trainer_ours import LightningPretrain
+    from pretrain.model_builder import make_model
 
     # Upstream resolves this location relative to the launch directory.
     if not Path("weights/moco_v2.pt").is_file():

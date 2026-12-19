@@ -11,7 +11,7 @@ We improve image-to-LiDAR representation learning by reducing spatial quantizati
 ## Getting started
 
 1. [Prepare nuScenes](preprocessing/README.md) with PPM and SLIC.
-2. [Train MinkUNet with MoCo v2](experiments/README.md) using [CUDA 11.1](experiments/README.md#cuda-111) or [CUDA 12.8 for Blackwell](experiments/blackwell/README.md).
+2. [Train MinkUNet with MoCo v2 on 1, 2, or 4 GPUs](experiments/README.md#run) using [CUDA 11.1](experiments/README.md#cuda-111) or [CUDA 12.8 for Blackwell](experiments/blackwell/README.md).
 3. [Evaluate the final checkpoints](experiments/README.md#evaluate-on-nuscenes) on nuScenes lidarseg.
 
 ## Paper results: nuScenes 3D semantic segmentation

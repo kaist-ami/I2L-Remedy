@@ -54,11 +54,11 @@ python experiments/run.py finetune --slidr ../SLidR --root /data/nuscenes \
 
 | Stage | Epochs | Training data | GPUs |
 | --- | ---: | --- | ---: |
-| [Pretraining](configs/pretrain.yaml) | 50 | 600 train / 100 verification scenes | 4 |
+| [Pretraining](configs/pretrain.yaml) | 50 | 600 train / 100 verification scenes | 4 (default), 2, or 1 |
 | [Linear probing](configs/linear.yaml) | 50 | 100% | 1 |
 | [Fine-tuning](configs/finetune.yaml) | 100 | 1% (every 100th scene) | 1 |
 
-For two GPUs, append `--gpus 2 --batch-size 16 --workers 8` to pretraining. The global batch stays at 16, but each GPU sees more local negatives.
+For two GPUs, add `--gpus 2 --batch-size 16 --workers 8` to pretraining. On 1, 2, or 4 GPUs, the same four groups of four pairs define the InfoNCE negatives. With `--gpus 1`, all 16 pairs must fit in memory.
 
 Each keyframe pairs with a sweep five frames away. PPM uses a one-sided 11-sweep window, not the centered window in the supplement. Motion correction applies only to image projection.
 

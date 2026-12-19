@@ -5,11 +5,10 @@ import os
 import MinkowskiEngine as ME
 import pytorch_lightning as pl
 import torch
+from pooling import pool_groups
 from pretrain.criterion import NCELoss
 from pytorch_lightning.utilities import rank_zero_only
 from torch import optim
-
-from pooling import pool_pairs
 
 
 class LightningPretrain(pl.LightningModule):
@@ -45,8 +44,12 @@ class LightningPretrain(pl.LightningModule):
         self.model_images.eval()
         self.model_images.decoder.train(training)
         output_images = self.model_images(batch["input_I"])
-        k, q = pool_pairs(batch, output_points, output_images, self._config)
-        loss = self.criterion(k, q)
+        groups = self._config["contrastive_groups"] // self._config["num_gpus"]
+        if training and batch["pair_count"] != groups * self._config["pairs_per_group"]:
+            raise ValueError("Incomplete contrastive training batch")
+        pooled = pool_groups(batch, output_points, output_images, self._config, groups)
+        # DDP averages across devices; each logical rank contributes equally.
+        loss = torch.stack([self.criterion(k, q) for k, q in pooled]).mean()
         self.log(
             "train_loss" if training else "val_loss",
             loss,
@@ -55,6 +58,7 @@ class LightningPretrain(pl.LightningModule):
             prog_bar=True,
             logger=False,
             sync_dist=not training,
+            batch_size=batch["pair_count"],
         )
         return loss
 

@@ -8,10 +8,10 @@ from types import SimpleNamespace
 
 import numpy as np
 import torch
-from dataloader_nuscenes_ours import minkunet_collate_pair_fn
+from dataloader_nuscenes_ours import FourGroupSampler, minkunet_collate_pair_fn
 from evaluate import point_confusions, protocol, summarize
 from pairing import correct_motion, load_pair
-from pooling import pool_pairs
+from pooling import pool_groups, pool_pairs
 from run import add_slidr, read_config
 
 
@@ -32,12 +32,53 @@ def example():
     return scan() + tuple([value] for value in scan())
 
 
+def check_groups(config, criterion):
+    from torch.utils.data.distributed import DistributedSampler
+
+    for size, shuffle in ((24109, True), (4021, False)):
+        data = range(size)
+        for devices in (1, 2):
+            for rank in range(devices):
+                sampler = FourGroupSampler(data, devices, shuffle, rank)
+                sampler.set_epoch(3)
+                rows = list(sampler)
+                lanes = 4 // devices
+                for lane in range(lanes):
+                    ref = DistributedSampler(data, 4, rank + lane * devices, shuffle, seed=sampler.seed)
+                    ref.set_epoch(3)
+                    assert rows[lane::lanes] == list(ref)
+
+    torch.manual_seed(7)
+    for count in (16, 8):
+        points = torch.randn(count, 4, 3, requires_grad=True)
+        images = torch.randn(count, 2, 3, 1, 3, requires_grad=True)
+        samples = [example() for _ in range(count)]
+        for sample in samples[::4]:
+            sample[7][2] = 0  # Unequal numbers of visible regions per group.
+        for devices in (4, 2, 1):
+            losses = []
+            for rank in range(devices):
+                batch = minkunet_collate_pair_fn(samples[rank::devices])
+                p = points[rank::devices].reshape(-1, 3)
+                im = images[rank::devices].reshape(-1, 3, 1, 3)
+                groups = pool_groups(batch, p, im, config, 4 // devices)
+                losses.append(torch.stack([criterion(k, q) for k, q in groups]).mean())
+            loss = torch.stack(losses).mean()
+            result = (loss.detach(), *torch.autograd.grad(loss, (points, images)))
+            if devices == 4:
+                reference = result
+            else:
+                for actual, expected in zip(result, reference):
+                    assert torch.allclose(actual, expected, atol=1e-6, rtol=1e-5)
+    print("Passed: four-group sampling, InfoNCE and gradients on 1, 2 and 4 logical devices")
+
+
 def check_backbones(config):
     """Exercise the actual sparse encoder and MoCo decoder without nuScenes."""
     from run import pretrain
 
     torch.manual_seed(4)
-    config.update(num_gpus=1, smoke=True)
+    config = dict(config, num_gpus=1, batch_size=2, contrastive_groups=1, pairs_per_group=2, smoke=True)
     model, _ = pretrain(config)
     model.log = lambda *args, **kwargs: None  # no Lightning trainer in this test
     batch = minkunet_collate_pair_fn([example(), example()])
@@ -176,6 +217,7 @@ def main():
         assert configs["linear"]["freeze_layers"] and not configs["finetune"]["freeze_layers"]
         check_evaluation(configs)
         config = configs["pretrain"]
+        check_groups(config, NCELoss(config["NCE_temperature"]))
         if args.root:
             check_data(config, args.root)
         if args.backbones:

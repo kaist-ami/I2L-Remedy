@@ -3,14 +3,17 @@
 import numpy as np
 import pytorch_lightning as pl
 import torch
+from dataloader_nuscenes_ours import (
+    FourGroupSampler,
+    NuScenesMatchDataset,
+    minkunet_collate_pair_fn,
+)
 from torch.utils.data import DataLoader
-from utils.transforms import make_transforms_clouds
-
-from dataloader_nuscenes_ours import NuScenesMatchDataset, minkunet_collate_pair_fn
 from transforms_ours import (
     make_transforms_asymmetrical,
     make_transforms_asymmetrical_val,
 )
+from utils.transforms import make_transforms_clouds
 
 
 class PretrainDataModule(pl.LightningDataModule):
@@ -55,6 +58,11 @@ class PretrainDataModule(pl.LightningDataModule):
             cached_nuscenes=self.train_dataset.nusc,
         )
 
+    def _sampler(self, dataset, shuffle):
+        if self.config["contrastive_groups"] > self.config["num_gpus"]:
+            return FourGroupSampler(dataset, self.config["num_gpus"], shuffle)
+        return None
+
     def train_dataloader(self):
 
         if self.config["num_gpus"]:
@@ -64,10 +72,12 @@ class PretrainDataModule(pl.LightningDataModule):
 
         print("num_workers", num_workers)
 
+        sampler = self._sampler(self.train_dataset, shuffle=True)
         return DataLoader(
             self.train_dataset,
             batch_size=self.batch_size,
-            shuffle=True,
+            sampler=sampler,
+            shuffle=sampler is None,
             num_workers=num_workers,
             collate_fn=minkunet_collate_pair_fn,
             pin_memory=True,
@@ -85,6 +95,7 @@ class PretrainDataModule(pl.LightningDataModule):
         return DataLoader(
             self.val_dataset,
             batch_size=self.batch_size,
+            sampler=self._sampler(self.val_dataset, shuffle=False),
             shuffle=False,
             num_workers=num_workers,
             collate_fn=minkunet_collate_pair_fn,
