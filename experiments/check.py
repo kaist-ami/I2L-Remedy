@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import numpy as np
 import torch
+from checkpoints import save_checkpoint
 from evaluate import point_confusions, protocol, summarize
 from paired_data import FourGroupSampler, PairedScans, Scan, collate
 from pairing import correct_motion, load_pair
@@ -134,6 +135,15 @@ def check_transfer(configs, path):
     torch.save({"model_points": state, "config": configs["pretrain"]}, path)
     load_encoder(model, load_checkpoint(path), configs["linear"])
     assert torch.all(model.trunk.weight == 1) and torch.equal(model.final.weight, head)
+    for stage, cfg in configs.items():
+        save_checkpoint(path, cfg, model_points=state, epoch=cfg["num_epochs"])
+        saved = load_checkpoint(path)
+        assert "root" in cfg and "working_dir" in cfg
+        assert saved["config"] == {k: v for k, v in cfg.items() if k not in ("root", "working_dir")}
+        if stage == "pretrain":
+            load_encoder(model, saved, configs["linear"])
+        else:
+            assert protocol(saved["config"], saved["epoch"]) == stage
     del state["trunk.bias"]
     try:
         load_encoder(model, {"model_points": state}, configs["linear"])

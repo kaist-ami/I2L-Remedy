@@ -21,7 +21,7 @@ if [[ "$CONDA_DEFAULT_ENV" == i2l-cu128 ]]; then run=(bash experiments/blackwell
 
 ## Pretrain
 
-Use the same Bash session. For a one-batch check, add `--smoke` and choose a separate output directory.
+Use the same Bash session. For a one-batch check, add `--smoke` and choose a separate output directory. Data and output paths are not stored in `config.yaml` or `model.pt`.
 
 ```bash
 "${run[@]}" experiments/run.py pretrain --root "$DATA" --output runs/pretrain \

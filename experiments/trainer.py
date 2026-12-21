@@ -5,6 +5,7 @@ import os
 import MinkowskiEngine as ME
 import pytorch_lightning as pl
 import torch
+from checkpoints import save_checkpoint
 from pooling import pool_groups
 from pretrain.criterion import NCELoss
 from pytorch_lightning.utilities import rank_zero_only
@@ -79,11 +80,6 @@ class LightningPretrain(pl.LightningModule):
     @rank_zero_only
     def save(self, epoch, name):
         path = os.path.join(self.working_dir, name)
-        state = {
-            "model_points": self.model_points.state_dict(),
-            "model_images": self.model_images.state_dict(),
-            "epoch": epoch,
-            "config": self._config,
-        }
-        torch.save(state, path + ".tmp")
-        os.replace(path + ".tmp", path)
+        save_checkpoint(path, self._config, epoch=epoch,
+                        model_points=self.model_points.state_dict(),
+                        model_images=self.model_images.state_dict())

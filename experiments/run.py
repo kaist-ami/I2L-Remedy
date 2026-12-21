@@ -9,6 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from checkpoints import save_checkpoint, saved_config
+
 SLIDR = Path(__file__).resolve().parents[1] / "third_party/SLidR"
 SLIDR_COMMIT = "7e47b91fd52f5b473650baeff7725b87a6f4f2c1"
 
@@ -132,10 +134,8 @@ def downstream(config, weights):
             print(f"Epoch {self.current_epoch + 1}: val mIoU {100 * miou:.3f}")
             if not config["smoke"] and self.current_epoch + 1 == self._config["num_epochs"]:
                 path = Path(self.working_dir) / "model.pt"
-                state = {"model_points": self.model.state_dict(), "config": config,
-                         "epoch": self.current_epoch + 1}
-                torch.save(state, path.with_suffix(".tmp"))
-                path.with_suffix(".tmp").replace(path)
+                save_checkpoint(path, config, model_points=self.model.state_dict(),
+                                epoch=self.current_epoch + 1)
 
     model = make_model(config)
     load_encoder(model, load_checkpoint(weights), config)
@@ -182,7 +182,7 @@ def main():
     cfg["smoke"] = args.smoke
     if int(os.environ.get("LOCAL_RANK", "0")) == 0:
         with (args.output / "config.yaml").open("w") as handle:
-            yaml.safe_dump(cfg, handle)
+            yaml.safe_dump(saved_config(cfg), handle)
     module, data = pretrain(cfg) if is_pretrain else downstream(cfg, args.weights)
     ddp = {}
     if cfg["num_gpus"] > 1:
