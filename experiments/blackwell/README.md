@@ -4,10 +4,10 @@ Use Linux x86-64, a compatible driver, the CUDA 12.8 toolkit (`nvcc`, runtime an
 
 ## Build
 
-Run from the repository root in a path without spaces. Start without an existing `runs/blackwell` directory.
+Run from the repository root in a path without spaces. Start without an existing `runs/blackwell` directory. Set `CUDA_HOME` to your toolkit or place it next to the repository as `cuda-12.8`.
 
 ```bash
-export CUDA_HOME=/usr/local/cuda-12.8
+export CUDA_HOME="$(realpath "${CUDA_HOME:-../cuda-12.8}")"
 bash setup.sh blackwell
 conda activate i2l-cu128
 ```

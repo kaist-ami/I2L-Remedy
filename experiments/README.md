@@ -7,13 +7,13 @@ The [installer](../setup.sh) pins [SLidR](https://github.com/valeoai/SLidR/tree/
 
 | Platform | Install once | Activate |
 | --- | --- | --- |
-| [Blackwell · CUDA 12.8](blackwell/README.md) | `CUDA_HOME=/usr/local/cuda-12.8 bash setup.sh blackwell` | `conda activate i2l-cu128` |
+| [Blackwell · CUDA 12.8](blackwell/README.md) | Set `CUDA_HOME`, then `bash setup.sh blackwell` | `conda activate i2l-cu128` |
 | CUDA 11.1 toolkit and compatible C++ compiler | `bash setup.sh cuda111` | `conda activate i2l-train` |
 
 Save the [MoCo v2 ResNet-50 checkpoint](https://dl.fbaipublicfiles.com/moco/moco_checkpoints/moco_v2_800ep/moco_v2_800ep_pretrain.pth.tar) as `weights/moco_v2.pt`. Use trusted weights only.
 
 ```bash
-export DATA=/data/nuscenes
+export DATA="${DATA:-./data/nuscenes}"
 run=(python)
 if [[ "$CONDA_DEFAULT_ENV" == i2l-cu128 ]]; then run=(bash experiments/blackwell/python.sh); fi
 "${run[@]}" experiments/check.py --root "$DATA" --backbones
